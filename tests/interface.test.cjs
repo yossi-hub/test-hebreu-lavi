@@ -128,9 +128,6 @@ assert.equal($('intake-choices').hidden,true);
 assert.equal($('intake-confirmation').textContent,'Parfait, merci Alice. On peut commencer le test 😊');
 $('start').events.click();
 assert.equal(userProfile.jeu_concours_hanouka,false);
-$('contest-participation').checked=true;
-$('start').events.click();
-assert.equal(userProfile.jeu_concours_hanouka,true);
 assert.equal(testIntroShown,true);
 const retainedProfileMessages=$('intake-history').children.length;
 assert.equal($('history').children.length,retainedProfileMessages+1);
@@ -189,7 +186,7 @@ assert.equal($('results').hidden,false);
 await new Promise(setImmediate);
 vm.runInContext(`
 assert.equal(resultPayloads.length,1);
-assert.equal(resultPayloads[0].jeu_concours_hanouka,true);
+assert.equal(resultPayloads[0].jeu_concours_hanouka,false);
 assert.equal(resultPayloads[0].erreurs.length,0);
 assert.equal(engine.state.variables.niveau_lavi,'9');
 assert.match($('result-summary').textContent,/indicatif/);
@@ -200,7 +197,7 @@ assert.equal($('history').children.length,retainedProfileMessages+1);
 assert.equal($('question-title').textContent,'Avant de commencer');
 assert.equal($('support-progress').hidden,true);
 assert.equal(userProfile.prenom,'Alice');
-assert.equal(userProfile.jeu_concours_hanouka,true);
+assert.equal(userProfile.jeu_concours_hanouka,false);
 assert.equal($('results').hidden,true);
 previousMediaKey='';
 renderMedia(questions.find(q=>q.media?.type==='video'));
@@ -272,8 +269,7 @@ assert.equal($('question-passage').children[0].textContent, 'Texte commun texte-
 $('audio-demo-return').events.click();
 `, context);
 vm.runInContext(`
-// Un parcours non inscrit transmet bien false, sans empêcher l'envoi du bilan.
-$('contest-participation').checked=false;
+// Après le retrait du concours, démarrer et envoyer le bilan restent possibles.
 startTest();
 assert.equal(userProfile.jeu_concours_hanouka,false);
 `, context);

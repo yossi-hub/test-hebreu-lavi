@@ -177,7 +177,6 @@ function scrollTestToTop() {
 }
 function startTest() {
   if (intakeIndex < intakeSteps.length) return;
-  userProfile.jeu_concours_hanouka = $('contest-participation').checked === true;
   participantCapture = fetch('/api/participants', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(userProfile),
