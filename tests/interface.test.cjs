@@ -23,6 +23,7 @@ class Element {
   remove() {}
 }
 const html=fs.readFileSync('index.html','utf8');
+assert.ok(html.replace(/<[^>]+>/g,'').includes('Test hébreu Lavi pour les experts-comptables'));
 assert.ok(html.includes('Je suis Lavi, ensemble, nous allons évaluer ton niveau d’hébreu.'));
 const ids=[...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length);
@@ -140,6 +141,8 @@ assert.equal(engine.state.score,0);
 assert.equal($('intake-choices').hidden,true);
 assert.equal($('intake-confirmation').textContent,'Parfait, merci Alice. On peut commencer le test 😊');
 assert.equal($('intake-professional').hidden,true);
+assert.equal($('standard-title').hidden,false);
+assert.equal($('accountants-title').hidden,true);
 $('start').events.click();
 assert.ok(!('preselection_oulpan' in participantPayloads[0]));
 assert.equal(userProfile.jeu_concours_hanouka,false);
@@ -264,8 +267,12 @@ function startFromLink(hash, uncheck=false) {
 }
 startFromLink('#experts-comptables-autre');
 assert.equal($('intake-professional').hidden,true);
+assert.equal($('accountants-title').hidden,true);
+assert.equal($('standard-title').hidden,false);
 assert.ok(!('preselection_oulpan' in participantPayloads.at(-1)));
 startFromLink('#experts-comptables',true);
+assert.equal($('accountants-title').hidden,false);
+assert.equal($('standard-title').hidden,true);
 assert.ok(!('preselection_oulpan' in participantPayloads.at(-1)));
 assert.equal(professionalChoices.some(input=>input.checked),false);
 startFromLink('#experts-comptables');

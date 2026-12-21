@@ -6,6 +6,27 @@ body { margin: 0; min-height: 100vh; background: #dce5e1; color: var(--ink); fon
 .brand-mark { flex-shrink: 0; background: #d9f1e6; color: var(--green); width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-size: 32px; }
 .brand-detail { display: block; font-size: 14px; font-weight: 400; color: #d3e8e1; }
 .header-tag { margin-left: auto; font-size: 12px; font-weight: 400; color: #d3e8e1; }
+#accountants-title { display: block; font-size: 14px; text-align: right; }
+#accountants-title strong { color: white; font-weight: 650; }
+#intake-prompt { scroll-margin-bottom: 92px; }
+@media (max-width: 640px) {
+  #accountants-title { font-size: 13px; }
+  #accountants-title strong { display: block; }
+}
+@media (max-width: 450px) {
+  .brand:has(#accountants-title:not([hidden])) { gap: 8px; padding: 12px; font-size: 14px; }
+  .brand:has(#accountants-title:not([hidden])) .brand-mark { width: 36px; height: 36px; font-size: 25px; }
+  .brand:has(#accountants-title:not([hidden])) .brand-detail { font-size: 12px; text-wrap: balance; }
+  #accountants-title { flex: 0 0 50%; font-size: 12px; }
+}
+@media (max-width: 375px) {
+  #accountants-title { flex-basis: 132px; }
+  #accountants-title strong { text-wrap: balance; }
+}
+@media (max-height: 640px) {
+  body:has(#accountants-title:not([hidden])) .day-label { margin-bottom: 10px; }
+  body:has(#accountants-title:not([hidden])) #welcome .teacher { max-width: 100%; }
+}
 main { max-width: 860px; min-height: 570px; margin: auto; padding: 28px 36px 120px; background-color: #eeeae2; background-image: radial-gradient(#697d7015 1px, transparent 1px); background-size: 20px 20px; border-radius: 0 0 20px 20px; box-shadow: 0 24px 60px #173c2812; }
 .day-label { width: fit-content; margin: 0 auto 30px; padding: 5px 12px; border-radius: 8px; font-size: 12px; letter-spacing: .06em; background: #f8faf8; color: var(--muted); }
 .bubble { width: fit-content; max-width: 84%; padding: 11px 14px; margin: 0 0 12px; border-radius: 0 14px 14px 14px; box-shadow: 0 2px 2px #20332e0c; overflow-wrap: anywhere; }

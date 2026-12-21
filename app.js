@@ -90,7 +90,11 @@ function renderIntakeStep(focus = true) {
   submit.textContent = conversationalInput ? '➤' : 'Envoyer →';
   $('intake-error').hidden = true;
   if (focus) { if (choiceStep) choices.children[0].focus(); else input.focus(); }
-  scrollConversationToBottom();
+  if (intakeIndex === 0 && !$('accountants-title').hidden) {
+    $('intake-prompt').scrollIntoView?.({ block: 'nearest' });
+  } else {
+    scrollConversationToBottom();
+  }
 }
 
 function submitIntake(event) {
@@ -176,8 +180,11 @@ function scrollTestToTop() {
   else scroll();
 }
 function updateLinkedOulpan() {
-  if ($('welcome').hidden) return;
   const linked = globalThis.location?.hash === '#experts-comptables';
+  $('standard-title').hidden = linked;
+  $('accountants-title').hidden = !linked;
+  if ($('welcome').hidden) return;
+  if (linked && intakeIndex === 0) scrollTestToTop();
   $('intake-professional').hidden = !linked;
   $('intake-accountants').checked = linked;
 }
