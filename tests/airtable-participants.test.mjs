@@ -112,6 +112,56 @@ test('Intake stores the opt-in but cannot send Make emails or Brevo contacts',as
   assert.equal(calls.length,2);
 });
 
+test('Only the experts-comptables intake marker adds a provisional choice, superseded by the final answer', async t => {
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === env.MAKE_WEBHOOK_URL) return new Response('Accepted');
+    if (options.method !== 'PATCH') return Response.json({ records: [] });
+    writes.push(JSON.parse(options.body).records[0].fields);
+    return Response.json({ records: [{ id: 'recTest' }] });
+  });
+  for (const marker of ['medical', 'non_merci', 'experts-comptables', ['experts_comptables'], 'experts_comptables']) {
+    const body = { ...payload, preselection_oulpan: marker, oulpans_professionnels: ['ingenieurs'] };
+    assert.equal((await start({ request: request(body), env })).status, 200);
+    const fields = writes.at(-1);
+    assert.equal(fields[f.status], 'Commencé');
+    if (marker === 'experts_comptables') assert.deepEqual(fields[f.professionalOulpans], ['Experts-comptables']);
+    else assert.ok(!(f.professionalOulpans in fields));
+  }
+  const final = { ...payload, preselection_oulpan: 'experts_comptables', oulpans_professionnels: ['non_merci'] };
+  assert.equal((await finish({ request: request(final), env })).status, 200);
+  assert.equal(writes.at(-1)[f.status], 'Terminé');
+  assert.deepEqual(writes.at(-1)[f.professionalOulpans], ['Non merci']);
+});
+
+test('A tagged restart fills only an unanswered, unfinished record and still updates changed phones', async t => {
+  let existing;
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.method !== 'PATCH') return Response.json({ records: [{ id: 'recExisting', fields: existing }] });
+    assert.match(String(url), /\/recExisting$/);
+    writes.push(JSON.parse(options.body).fields);
+    return Response.json({ id: 'recExisting' });
+  });
+  const tagged = { ...payload, preselection_oulpan: 'experts_comptables' };
+  const samePhone = { [f.status]: 'Commencé', [f.phone]: payload.telephone };
+  for (existing of [
+    samePhone,
+    { ...samePhone, [f.professionalOulpans]: ['Non merci'] },
+    { ...samePhone, [f.professionalOulpans]: ['Médical'] },
+    { ...samePhone, [f.status]: 'Terminé' },
+    { [f.status]: 'Terminé', [f.score]: 8 },
+    { [f.status]: 'Commencé', [f.professionalOulpans]: [] },
+  ]) {
+    assert.equal((await start({ request: request(tagged), env })).status, 200);
+  }
+  assert.deepEqual(writes, [
+    { [f.professionalOulpans]: ['Experts-comptables'] },
+    { [f.phone]: payload.telephone },
+    { [f.phone]: payload.telephone, [f.professionalOulpans]: ['Experts-comptables'] },
+  ]);
+});
+
 test('Restart updates only the phone of an existing completed participant and preserves results', async t => {
   const calls=[];
   t.mock.method(globalThis,'fetch',async(url,options)=>{

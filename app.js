@@ -175,11 +175,23 @@ function scrollTestToTop() {
   if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(scroll);
   else scroll();
 }
+function updateLinkedOulpan() {
+  if ($('welcome').hidden) return;
+  const linked = globalThis.location?.hash === '#experts-comptables';
+  $('intake-professional').hidden = !linked;
+  $('intake-accountants').checked = linked;
+}
+updateLinkedOulpan();
+globalThis.addEventListener?.('hashchange', updateLinkedOulpan);
+
 function startTest() {
   if (intakeIndex < intakeSteps.length) return;
+  const preselection = !$('welcome').hidden && !$('intake-professional').hidden && $('intake-accountants').checked
+    ? 'experts_comptables' : undefined;
   participantCapture = fetch('/api/participants', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(userProfile),
+    body: JSON.stringify({ ...userProfile, preselection_oulpan: preselection }),
+    keepalive: true,
   }).catch(() => {});
   if (typeof stopAudio === 'function') {
     stopAudio(); audioDemoMode = false; engine = createQuizEngine(questions, parcours);
@@ -196,8 +208,8 @@ function startTest() {
   $('welcome').hidden = true;
   $('results').hidden = true;
   $('professional-step').hidden = true;
-  for (const choice of professionalChoices) choice.checked = false;
-  $('professional-submit').disabled = true;
+  for (const choice of professionalChoices) choice.checked = choice.value === preselection;
+  $('professional-submit').disabled = !preselection;
   $('professional-answer').textContent = '';
   $('quiz').hidden = false;
   $('active-question').hidden = false;

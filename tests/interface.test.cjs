@@ -61,8 +61,12 @@ const context=vm.createContext({assert,URL,URLSearchParams,FormData,Blob,AbortCo
   createElement(tag) {const e=new Element(tag);created.push(e);return e;},
 }});
 context.scrollPositions=[];
+context.location={search:'',hash:''};
+context.addEventListener=(name,fn)=>{ if(name==='hashchange') context.onHashChange=fn; };
+context.participantPayloads=[];
 context.resultPayloads=[];
 context.fetch=async(url, options)=>{
+  if (url === '/api/participants') context.participantPayloads.push(JSON.parse(options.body));
   if (url === '/api/results') context.resultPayloads.push(JSON.parse(options.body));
   return {ok:true,json:async()=>({success:true})};
 };
@@ -135,7 +139,9 @@ assert.equal(intakeIndex,4); assert.equal(userProfile.format_cours,'distanciel')
 assert.equal(engine.state.score,0);
 assert.equal($('intake-choices').hidden,true);
 assert.equal($('intake-confirmation').textContent,'Parfait, merci Alice. On peut commencer le test 😊');
+assert.equal($('intake-professional').hidden,true);
 $('start').events.click();
+assert.ok(!('preselection_oulpan' in participantPayloads[0]));
 assert.equal(userProfile.jeu_concours_hanouka,false);
 assert.equal(testIntroShown,true);
 const retainedProfileMessages=$('intake-history').children.length;
@@ -248,6 +254,40 @@ assert.equal($('support-progress').hidden,true);
 assert.equal(userProfile.prenom,'Alice');
 assert.equal(userProfile.jeu_concours_hanouka,false);
 assert.equal($('results').hidden,true);
+// La présélection du lien est modifiable avant le départ et avant le bilan.
+function startFromLink(hash, uncheck=false) {
+  $('welcome').hidden=false;
+  location.hash=hash;
+  onHashChange();
+  if(uncheck) $('intake-accountants').checked=false;
+  $('start').events.click();
+}
+startFromLink('#experts-comptables-autre');
+assert.equal($('intake-professional').hidden,true);
+assert.ok(!('preselection_oulpan' in participantPayloads.at(-1)));
+startFromLink('#experts-comptables',true);
+assert.ok(!('preselection_oulpan' in participantPayloads.at(-1)));
+assert.equal(professionalChoices.some(input=>input.checked),false);
+startFromLink('#experts-comptables');
+assert.equal($('intake-professional').hidden,false);
+assert.equal($('intake-accountants').checked,true);
+assert.equal(participantPayloads.at(-1).preselection_oulpan,'experts_comptables');
+assert.equal(resultPayloads.length,1);
+for(let i=0;i<4;i++) $('choices').children[i].children[1].children[1].events.click();
+$('choices').children[4].events.click();
+for(let i=0;i<3;i++) $('skip').events.click();
+assert.equal($('professional-step').hidden,false);
+assert.deepEqual(professionalChoices.filter(input=>input.checked).map(input=>input.value),['experts_comptables']);
+assert.equal($('professional-submit').disabled,false);
+chooseInterest(4);
+confirmInterests();
+`, context);
+await new Promise(setImmediate);
+vm.runInContext(`
+assert.equal(resultPayloads.at(-1).oulpans_professionnels.join(','),'non_merci');
+$('restart').events.click();
+assert.ok(!('preselection_oulpan' in participantPayloads.at(-1)));
+assert.equal(professionalChoices.some(input=>input.checked),false);
 previousMediaKey='';
 renderMedia(questions.find(q=>q.media?.type==='video'));
 `, context);
