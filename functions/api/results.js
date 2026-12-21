@@ -1,7 +1,7 @@
 import { internalLocationHtml, locationFromRequest } from '../../lib/location.js';
 import { markNotification, saveParticipation } from '../../lib/participations.js';
 import { internationalPhone, syncBrevoContact } from '../../lib/brevo.js';
-import { normalizeMistakes, syncAirtableParticipant } from '../../lib/airtable-participants.js';
+import { normalizeMistakes, PROFESSIONAL_OULPANS, syncAirtableParticipant } from '../../lib/airtable-participants.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -12,6 +12,13 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 });
 
 const clean = (value, maxLength = 200) => String(value ?? '').trim().slice(0, maxLength);
+
+function validProfessionalChoices(choices) {
+  return Array.isArray(choices) && choices.length > 0 && choices.length <= Object.keys(PROFESSIONAL_OULPANS).length
+    && choices.every(choice => typeof choice === 'string' && Object.hasOwn(PROFESSIONAL_OULPANS, choice))
+    && new Set(choices).size === choices.length
+    && (choices.length === 1 || !choices.includes('non_merci'));
+}
 
 export async function onRequestPost({ request, env }) {
   let input;
@@ -53,6 +60,11 @@ export async function onRequestPost({ request, env }) {
     if (!['presentiel', 'distanciel'].includes(input.format_cours)) return json({ ok: false, error: 'Préférence de cours invalide.' }, 400);
     payload.format_cours = input.format_cours;
   }
+  const choices = input.oulpans_professionnels;
+  if (choices !== undefined && !validProfessionalChoices(choices)) {
+    return json({ ok: false, error: 'Choix d’oulpan professionnel invalide.' }, 400);
+  }
+
   payload.participation_id = crypto.randomUUID();
   let erreurs;
   try { erreurs = normalizeMistakes(input.erreurs); }
@@ -66,7 +78,7 @@ export async function onRequestPost({ request, env }) {
   // Independent delivery: Brevo still receives the result when Make is unavailable.
   // Awaited before returning so Pages does not discard an unfinished request.
   const brevoSync = syncBrevoContact(env, payload, saved ? env.QUIZ_DB : undefined);
-  const airtableSync = syncAirtableParticipant(env, { ...payload, erreurs }, env.QUIZ_DB);
+  const airtableSync = syncAirtableParticipant(env, { ...payload, erreurs, oulpans_professionnels: choices }, env.QUIZ_DB);
   try {
     return await sendToMake(env, payload, mark);
   } finally {

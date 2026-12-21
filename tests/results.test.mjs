@@ -109,6 +109,35 @@ test('Hanouka participation requires explicit opt-in and reaches D1 and Make', a
   }
 });
 
+test('professional oulpan choices are optional and excluded from Make and Brevo', async t => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    sent.push({ url, body: JSON.parse(options.body) });
+    return new Response('Accepted');
+  });
+  const env = { MAKE_WEBHOOK_URL: 'https://make.test/webhook', BREVO_API_KEY: 'test-key' };
+  for (const choices of [['medical', 'experts_comptables', 'audioprothesistes', 'ingenieurs'], ['non_merci'], undefined]) {
+    const request = submission({ ...participant, oulpans_professionnels: choices });
+    assert.equal((await onRequestPost({ request, env })).status, 200);
+  }
+  assert.equal(sent.filter(item => item.url === env.MAKE_WEBHOOK_URL).length, 3);
+  assert.equal(sent.filter(item => item.url === 'https://api.brevo.com/v3/contacts').length, 3);
+  assert.doesNotMatch(JSON.stringify(sent), /oulpans_professionnels|medical|non_merci/i);
+});
+
+test('invalid professional oulpan choices are rejected before storage or transmission', async t => {
+  const db = database();
+  t.after(() => db.sqlite.close());
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('Accepted'));
+  const env = { QUIZ_DB: db.binding, MAKE_WEBHOOK_URL: 'https://make.test/webhook' };
+  for (const choices of [null, 'medical', [], ['other'], ['toString'], [42], [['medical']], ['medical', 'medical'], ['ingenieurs', 'non_merci']]) {
+    const request = submission({ ...participant, oulpans_professionnels: choices });
+    assert.equal((await onRequestPost({ request, env })).status, 400);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(db.sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'test_participations'").get(), undefined);
+});
+
 test('existing D1 participations are preserved when the Hanouka column is added', async t => {
   const db = database();
   t.after(() => db.sqlite.close());

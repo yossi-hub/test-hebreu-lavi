@@ -195,6 +195,10 @@ function startTest() {
   $('history').replaceChildren();
   $('welcome').hidden = true;
   $('results').hidden = true;
+  $('professional-step').hidden = true;
+  for (const choice of professionalChoices) choice.checked = false;
+  $('professional-submit').disabled = true;
+  $('professional-answer').textContent = '';
   $('quiz').hidden = false;
   $('active-question').hidden = false;
   for (const bubble of $('intake-history').children) $('history').append(bubble.cloneNode(true));
@@ -484,7 +488,7 @@ function renderQuestion(scrollToTop = false) {
     if (typeof audioDemoMode !== 'undefined' && audioDemoMode) {
       $('composer').hidden = true; $('question-title').textContent = 'Essai audio terminé'; return;
     }
-    showResults(); return;
+    showProfessionalInterests(); return;
   }
   if (engine.state.mode === 'orientation') {
     renderOrientation();
@@ -712,7 +716,44 @@ function unscoredFeedback(question, value) {
   return messages[question.id] || 'Très bien, continuons.';
 }
 
-async function sendResult(state) {
+// Cette question vient après le calcul du niveau et ne fait pas partie du barème.
+const professionalChoices = [...$('professional-form').querySelectorAll('input[type="checkbox"]')];
+
+function showProfessionalInterests() {
+  $('active-question').hidden = true;
+  $('progress-label').hidden = true;
+  $('progress').hidden = true;
+  $('professional-step').hidden = false;
+  $('professional-hint').hidden = false;
+  $('professional-form').hidden = false;
+  $('professional-answer').hidden = true;
+  $('professional-title').focus({ preventScroll: true });
+  $('professional-step').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+}
+
+$('professional-form').addEventListener('change', ({ target }) => {
+  const none = $('professional-none');
+  if (target.checked && target === none) {
+    for (const choice of professionalChoices) if (choice !== none) choice.checked = false;
+  } else if (target.checked) {
+    none.checked = false;
+  }
+  $('professional-submit').disabled = !professionalChoices.some(choice => choice.checked);
+});
+
+$('professional-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!engine.state.finished || $('professional-step').hidden || $('professional-form').hidden) return;
+  const selected = professionalChoices.filter(choice => choice.checked);
+  if (!selected.length) return;
+  $('professional-form').hidden = true;
+  $('professional-hint').hidden = true;
+  $('professional-answer').textContent = selected.map(choice => choice.labels[0].textContent.trim()).join(' · ');
+  $('professional-answer').hidden = false;
+  showResults(selected.map(choice => choice.value));
+});
+
+async function sendResult(state, professionalInterests) {
   if (resultEmailSent) return;
   resultEmailSent = true;
   const status = $('result-email-status');
@@ -735,6 +776,7 @@ async function sendResult(state) {
         points_possibles: state.possible,
         questions_evaluees: state.attempted,
         raison_fin: state.reason,
+        oulpans_professionnels: professionalInterests,
         erreurs: state.mistakes,
       }),
     });
@@ -1005,7 +1047,7 @@ $('recommendation-retry').addEventListener('click', () => {
   if (recommendationOptions) loadClassRecommendations(recommendationResultState, recommendationOptions);
 });
 
-function showResults() {
+function showResults(professionalInterests) {
   $('active-question').hidden = true;
   $('results').hidden = false;
   $('progress-text').textContent = 'Test terminé';
@@ -1020,7 +1062,7 @@ function showResults() {
   $('result-title').textContent = `Merci ${userProfile.prenom}, voici ton bilan.`;
   $('result-level').textContent = `Niveau ${state.variables.niveau_lavi}`;
   $('result-summary').textContent = `${messages[state.reason]} Ce positionnement est indicatif.`;
-  sendResult(state);
+  sendResult(state, professionalInterests);
   resetClassRecommendations(state);
   $('result-title').focus({ preventScroll: true });
   scrollConversationToBottom();

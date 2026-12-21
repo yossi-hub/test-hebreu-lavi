@@ -50,6 +50,30 @@ test('Mistakes preserve Hebrew, reject malformed submissions and do not invent e
   assert.equal(participantFields({...payload,erreurs:[]})[f.mistakes],0);
 });
 
+test('Completed tests map professional oulpans to Airtable without changing placement or clearing older results', async t => {
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === env.MAKE_WEBHOOK_URL) return new Response('Accepted');
+    assert.equal(url, 'https://api.airtable.com/v0/appNbwmEyVQsXA25U/tbl2K2rz483T9kP6X');
+    assert.equal(options.method, 'PATCH');
+    writes.push(JSON.parse(options.body).records[0].fields);
+    return Response.json({ records: [{ id: 'recTest' }] });
+  });
+  for (const choices of [['medical', 'experts_comptables', 'audioprothesistes', 'ingenieurs'], ['non_merci'], undefined]) {
+    const response = await finish({ request: request({ ...payload, oulpans_professionnels: choices }), env });
+    assert.equal(response.status, 200);
+  }
+  assert.equal(writes.length, 3);
+  assert.equal(f.professionalOulpans, 'fldak3FiX12utri2J');
+  assert.deepEqual(writes[0][f.professionalOulpans], ['Médical', 'Experts-comptables', 'Audioprothésistes', 'Ingénieurs']);
+  assert.deepEqual(writes[1][f.professionalOulpans], ['Non merci']);
+  assert.ok(!(f.professionalOulpans in writes[2]));
+  for (const fields of writes) {
+    assert.equal(fields[f.score], payload.score);
+    assert.equal(fields[f.level], String(payload.niveau_lavi));
+  }
+});
+
 test('Start and repeated completions use the same email; restart preserves the completed result', async t => {
   const db=database(); t.after(()=>db.sqlite.close());
   const records=new Map(); let writes=0;
@@ -78,10 +102,11 @@ test('Intake stores the opt-in but cannot send Make emails or Brevo contacts',as
     assert.match(String(url),/^https:\/\/api.airtable.com\//); calls.push(options);
     return Response.json({records:options.method==='PATCH'?[{id:'recTest'}]:[]});
   });
-  assert.equal((await start({request:request({...payload,email:'TEST@example.com'}),env})).status,200);
+  assert.equal((await start({request:request({...payload,email:'TEST@example.com',oulpans_professionnels:['medical']}),env})).status,200);
   const fields=JSON.parse(calls[1].body).records[0].fields;
   assert.equal(fields[f.email],'test@example.com'); assert.equal(fields[f.contest],true);
   assert.equal(fields[f.status],'Commencé'); assert.ok(!(f.score in fields));
+  assert.ok(!(f.professionalOulpans in fields));
   assert.equal(fields[f.phone],payload.telephone);
   assert.equal((await start({request:request({...payload,email:'invalid'}),env})).status,400);
   assert.equal(calls.length,2);

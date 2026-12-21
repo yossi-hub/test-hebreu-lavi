@@ -97,6 +97,44 @@
       <details id="audio-debug" class="audio-debug" hidden><summary>Transcription et résultat de l’évaluation</summary><div id="audio-debug-content" aria-live="polite"></div></details>
       <button id="audio-demo-return" class="primary" type="button" hidden>Retour au test de niveau</button>
       </div>
+      <div id="professional-step" hidden>
+        <div class="bubble teacher">
+          <span class="sender">Professeur Lavi · Fin du test</span>
+          <h2 id="professional-title" tabindex="-1">Un oulpan professionnel t’intéresse ?</h2>
+          <p id="professional-hint" class="description">Tu peux cocher plusieurs spécialités.</p>
+        </div>
+        <form id="professional-form" class="composer" aria-labelledby="professional-title" autocomplete="off">
+          <div class="choices" role="group" aria-labelledby="professional-title" aria-describedby="professional-hint">
+            <label>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3H3v5a5 5 0 0 0 10 0V3h-2M8 13v2.5a5.5 5.5 0 0 0 11 0V12"/><circle cx="19" cy="9.5" r="2.5"/></svg>
+              Oulpan médical
+              <input type="checkbox" name="oulpans_professionnels" value="medical">
+            </label>
+            <label>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 6h8M8 10h.1m3.9 0h.1m3.9 0h.1M8 14h.1m3.9 0h.1m3.9 0v4M8 18h.1m3.9 0h.1"/></svg>
+              Oulpan pour experts-comptables
+              <input type="checkbox" name="oulpans_professionnels" value="experts_comptables">
+            </label>
+            <label>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9a7 7 0 1 1 12 5c-1.6 1.6-2.6 2.3-3.1 4.5a4 4 0 0 1-7.9-.5M8.5 9.5a3.5 3.5 0 0 1 7 0M8.5 9.5v1a2.5 2.5 0 0 1 1 4.8"/></svg>
+              Oulpan pour audioprothésistes
+              <input type="checkbox" name="oulpans_professionnels" value="audioprothesistes">
+            </label>
+            <label>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 12V4h4v8M4 16v-2a8 8 0 0 1 6-8M20 16v-2a8 8 0 0 0-6-8"/><rect x="2" y="16" width="20" height="4" rx="1.5"/></svg>
+              Oulpan pour ingénieurs
+              <input type="checkbox" name="oulpans_professionnels" value="ingenieurs">
+            </label>
+            <label>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>
+              Non merci
+              <input type="checkbox" name="oulpans_professionnels" value="non_merci" id="professional-none">
+            </label>
+          </div>
+          <button id="professional-submit" class="primary" type="submit" disabled>Voir mon bilan <span aria-hidden="true">→</span></button>
+        </form>
+        <div id="professional-answer" class="bubble student" hidden></div>
+      </div>
     </section>
 
     <section id="results" class="card results" hidden aria-labelledby="result-title">

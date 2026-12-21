@@ -27,6 +27,15 @@ assert.ok(html.includes('Je suis Lavi, ensemble, nous allons évaluer ton niveau
 const ids=[...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length);
 const elements=Object.fromEntries(ids.map(id=>[id,new Element()]));
+const interestInputs = [...html.matchAll(/<label>([\s\S]*?)<input type="checkbox" name="oulpans_professionnels" value="([^"]+)"/g)]
+  .map(([,label,value]) => {
+    const input = value === 'non_merci' ? elements['professional-none'] : new Element('input');
+    input.value = value;
+    input.labels = [{ textContent: label.replace(/<[^>]+>/g, '').trim() }];
+    return input;
+  });
+assert.deepEqual(interestInputs.map(input => input.value), ['medical','experts_comptables','audioprothesistes','ingenieurs','non_merci']);
+elements['professional-form'].querySelectorAll = () => interestInputs;
 let clockNow=0;
 let timerId=0;
 const timers=new Map();
@@ -153,6 +162,7 @@ let steps=0;
 let expectedHistory=$('history').children.length;
 while(!engine.state.finished) {
   assert.ok(steps++<100);
+  assert.equal($('professional-step').hidden,true);
   const q=engine.current();
   const hadPassage=!$('passage-message').hidden;
   const historyBefore=$('history').children.length;
@@ -180,6 +190,37 @@ while(!engine.state.finished) {
   if(!engine.state.finished) assert.notEqual(engine.current().id,q.id);
 }
 assert.equal(engine.state.score,21);
+assert.equal($('active-question').hidden,true);
+assert.equal($('results').hidden,true);
+assert.equal($('professional-step').hidden,false);
+assert.equal($('professional-form').hidden,false);
+assert.equal($('professional-submit').disabled,true);
+function confirmInterests() { $('professional-form').events.submit({preventDefault(){}}); }
+function chooseInterest(index) {
+  const target=professionalChoices[index];
+  target.checked=!target.checked;
+  $('professional-form').events.change({target});
+}
+confirmInterests();
+assert.equal($('results').hidden,true);
+assert.equal(resultEmailSent,false);
+chooseInterest(0);
+chooseInterest(2);
+assert.equal($('professional-submit').disabled,false);
+assert.equal(professionalChoices.filter(input=>input.checked).length,2);
+chooseInterest(4);
+assert.deepEqual(professionalChoices.filter(input=>input.checked).map(input=>input.value),['non_merci']);
+chooseInterest(4);
+assert.equal($('professional-submit').disabled,true);
+chooseInterest(4);
+chooseInterest(0);
+chooseInterest(3);
+assert.equal($('professional-none').checked,false);
+assert.equal(resultEmailSent,false);
+confirmInterests();
+confirmInterests();
+assert.equal($('professional-form').hidden,true);
+assert.equal($('professional-answer').textContent,'Oulpan médical · Oulpan pour ingénieurs');
 assert.equal($('result-level').textContent,'Niveau 9');
 assert.equal($('results').hidden,false);
 `, context);
@@ -187,11 +228,19 @@ await new Promise(setImmediate);
 vm.runInContext(`
 assert.equal(resultPayloads.length,1);
 assert.equal(resultPayloads[0].jeu_concours_hanouka,false);
+assert.equal(resultPayloads[0].score,21);
+assert.equal(resultPayloads[0].points_possibles,21);
+assert.equal(resultPayloads[0].questions_evaluees,21);
 assert.equal(resultPayloads[0].erreurs.length,0);
+assert.equal(resultPayloads[0].oulpans_professionnels.join(','),'medical,ingenieurs');
 assert.equal(engine.state.variables.niveau_lavi,'9');
 assert.match($('result-summary').textContent,/indicatif/);
 assert.equal($('history').children.length,expectedHistory);
 $('restart').events.click();
+assert.equal($('professional-step').hidden,true);
+assert.equal(professionalChoices.some(input=>input.checked),false);
+assert.equal($('professional-submit').disabled,true);
+assert.equal($('professional-answer').textContent,'');
 assert.equal(engine.state.score,0);
 assert.equal($('history').children.length,retainedProfileMessages+1);
 assert.equal($('question-title').textContent,'Avant de commencer');
@@ -229,6 +278,7 @@ assert.equal($('progress-text').textContent, 'Question audio 2 sur 2');
 submitAnswer({ status: 'incorrect', confidence: 0.95, duration: 3 });
 assert.equal(engine.state.finished, true);
 assert.equal($('results').hidden, true);
+assert.equal($('professional-step').hidden, true);
 assert.equal($('composer').hidden, true);
 assert.equal($('feedback').textContent, '❌ Faux');
 $('audio-demo-return').events.click();
