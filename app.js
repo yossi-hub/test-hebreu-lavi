@@ -319,6 +319,28 @@ function renderOrientation() {
   $('question-title').focus({ preventScroll: true });
   scrollConversationToBottom();
 }
+function stopVideoPlayback() {
+  $('quiz').querySelectorAll('.question-video').forEach(frame => frame.remove());
+  $('quiz').querySelectorAll('.youtube-preview').forEach(preview => { preview.hidden = false; });
+}
+
+function bindVideoPreview(preview) {
+  const id = preview.getAttribute('data-video-id');
+  preview.addEventListener('click', () => {
+    stopVideoPlayback();
+    const frame = document.createElement('iframe');
+    frame.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1`;
+    frame.title = 'Vidéo de compréhension en hébreu';
+    frame.className = 'question-video';
+    frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    preview.hidden = true;
+    preview.after(frame);
+    frame.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
 function renderMedia(question) {
   const context = $('question-context');
   context.querySelectorAll('audio').forEach(audio => audio.pause());
@@ -381,6 +403,7 @@ function renderMedia(question) {
       const preview = document.createElement('button');
       preview.type = 'button';
       preview.className = 'youtube-preview';
+      preview.setAttribute('data-video-id', id);
       preview.setAttribute('aria-label', 'Lire la vidéo de compréhension en hébreu');
       const thumbnail = document.createElement('img');
       thumbnail.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
@@ -391,18 +414,7 @@ function renderMedia(question) {
       play.setAttribute('aria-hidden', 'true');
       play.textContent = '▶';
       preview.append(thumbnail, play);
-      preview.addEventListener('click', () => {
-        const frame = document.createElement('iframe');
-        frame.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1`;
-        frame.title = 'Vidéo de compréhension en hébreu';
-        frame.className = 'question-video';
-        frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-        frame.allowFullscreen = true;
-        frame.referrerPolicy = 'strict-origin-when-cross-origin';
-        preview.hidden = true;
-        context.append(frame);
-        scrollConversationToBottom();
-      });
+      bindVideoPreview(preview);
       context.append(preview);
     }
   }
@@ -690,6 +702,7 @@ function submitAnswer(value) {
   renderQuestion();
 }
 function archiveExchange(includeFeedback = true) {
+  stopVideoPlayback();
   const messages = [];
   if (!$('passage-message').hidden) messages.push($('passage-message'));
   messages.push($('active-question').querySelector('.question-message'), $('student-message'));
@@ -701,9 +714,8 @@ function archiveExchange(includeFeedback = true) {
     copy.removeAttribute('id'); copy.removeAttribute('role'); copy.removeAttribute('aria-live');
     copy.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
     copy.querySelectorAll('[tabindex]').forEach(node => node.removeAttribute('tabindex'));
-    // Ne pas multiplier les lecteurs vidéo dans l’historique.
-    copy.querySelectorAll('iframe').forEach(node => node.remove());
-    copy.querySelectorAll('.youtube-preview').forEach(node => { node.hidden = false; });
+    // cloneNode conserve l’identifiant de la vidéo, mais pas le gestionnaire de clic.
+    copy.querySelectorAll('.youtube-preview').forEach(bindVideoPreview);
     copy.querySelectorAll('details').forEach(node => { node.open = false; });
     if (typeof createVoicePlayer === 'function') copy.querySelectorAll('.voice-player').forEach(player => {
       const audio = player.querySelector('audio');

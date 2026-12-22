@@ -5,22 +5,36 @@ const assert = require('node:assert/strict');
 const created = [];
 class Element {
   constructor(tag='div') { this.tag=tag; this.children=[]; this.hidden=false; this.events={}; this.attributes={}; this.value=''; this.checked=false; this.validity={valid:true}; this.classList={toggle(){}}; }
-  append(...nodes) { this.children.push(...nodes); }
+  append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } }
   replaceChildren() { this.children=[]; }
   addEventListener(name,fn) {this.events[name]=fn;}
   setAttribute(key,value) {this.attributes[key]=value;}
   removeAttribute(key) {delete this.attributes[key];}
-  querySelector() {return new Element();}
-  querySelectorAll() {return [];}
+  getAttribute(key) { return this.attributes[key]; }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || new Element(); }
+  querySelectorAll(selector) {
+    return this.children.flatMap(child => {
+      const matches = selector.startsWith('.') ? child.className?.split(' ').includes(selector.slice(1)) : child.tag === selector;
+      return [...(matches ? [child] : []), ...child.querySelectorAll(selector)];
+    });
+  }
+  after(node) {
+    node.parent = this.parent;
+    this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, node);
+  }
   cloneNode(deep=false) {
     const copy = new Element(this.tag);
     for (const key of ['className', 'textContent', 'hidden', 'open', 'dir', 'lang']) copy[key] = this[key];
     copy.attributes = {...this.attributes};
-    if (deep) copy.children = this.children.map(child => child.cloneNode(true));
+    if (deep) copy.append(...this.children.map(child => child.cloneNode(true)));
     return copy;
   }
   focus() {}
-  remove() {}
+  remove() {
+    if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+  pause() {}
 }
 const html=fs.readFileSync('index.html','utf8');
 assert.ok(html.replace(/<[^>]+>/g,'').includes('Test hébreu Lavi pour les experts-comptables'));
@@ -295,13 +309,44 @@ assert.equal(resultPayloads.at(-1).oulpans_professionnels.join(','),'non_merci')
 $('restart').events.click();
 assert.ok(!('preselection_oulpan' in participantPayloads.at(-1)));
 assert.equal(professionalChoices.some(input=>input.checked),false);
-previousMediaKey='';
-renderMedia(questions.find(q=>q.media?.type==='video'));
+const questionMessage = document.createElement('div');
+questionMessage.className = 'question-message';
+questionMessage.append($('question-context'));
+$('active-question').append(questionMessage);
+$('quiz').append($('history'), $('active-question'));
+for (let i=0; i<4; i++) $('choices').children[i].children[1].children[i===0 ? 0 : 1].events.click();
+$('choices').children[4].events.click();
+assert.equal(engine.state.currentLevel, 2);
+const original = $('question-context').querySelector('.youtube-preview');
+original.events.click();
+const videoUrl = $('quiz').querySelector('iframe').src;
+assert.ok(videoUrl.includes('youtube-nocookie.com/embed/'));
+let archived;
+for (const step of [2, 3, 4]) {
+  if (step === 4) $('skip').events.click();
+  else submitAnswer(engine.current().bonneReponse);
+  assert.equal(engine.state.levelQuestionNumber, step);
+  assert.equal(engine.state.tiebreakerActive, step === 4);
+  assert.equal($('quiz').querySelectorAll('iframe').length, 0);
+  assert.equal($('quiz').querySelectorAll('.youtube-preview').length, 1);
+  const preview = $('history').querySelector('.youtube-preview');
+  assert.notEqual(preview, original);
+  archived ??= preview;
+  assert.equal(preview, archived);
+  assert.equal(preview.hidden, false);
+  const snapshot = () => [engine.current().id, engine.state.score, engine.state.levelQuestionNumber,
+    $('question-title').textContent, $('progress-text').textContent, $('progress').value];
+  const before = snapshot();
+  preview.events.click();
+  const frames = $('quiz').querySelectorAll('iframe');
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].src, videoUrl);
+  assert.equal(preview.hidden, true);
+  assert.equal(preview.parent.children[preview.parent.children.indexOf(preview)+1], frames[0]);
+  assert.deepEqual(snapshot(), before);
+}
 `, context);
 assert.ok(created.some(e=>e.tag==='img' && e.src.includes('i.ytimg.com/vi/')),'Aperçu YouTube');
-const videoPreview=created.find(e=>e.className==='youtube-preview');
-videoPreview.events.click();
-assert.ok(created.some(e=>e.tag==='iframe' && e.src.includes('youtube-nocookie.com/embed/')),'Lecture YouTube intégrée');
 assert.ok(new Set(created.filter(e=>e.tag==='img' && e.src.includes('images.typeform.com')).map(e=>e.src)).size>=1);
 vm.runInContext(`
 // Vérifie le parcours de plusieurs nouvelles questions Airtable, hors placement.
