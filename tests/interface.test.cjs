@@ -29,6 +29,7 @@ class Element {
     if (deep) copy.append(...this.children.map(child => child.cloneNode(true)));
     return copy;
   }
+  scrollIntoView(options) { this.scrollOptions = options; }
   focus() {}
   remove() {
     if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
@@ -178,9 +179,12 @@ for(let index=0;index<4;index++) {
   assert.equal(noButton.attributes['aria-pressed'],'true');
 }
 assert.equal(orientationSubmit.disabled,false);
+const scrollsBeforeOrientation = scrollPositions.length;
 orientationSubmit.events.click();
 assert.equal(engine.state.mode,'test');
-assert.equal(scrollPositions.at(-1),0);
+assert.equal(scrollPositions.length,scrollsBeforeOrientation,'Ne pas remonter au début du profil.');
+assert.equal($('active-question').scrollOptions?.block,'start');
+$('active-question').scrollOptions = undefined;
 let steps=0;
 let expectedHistory=$('history').children.length;
 while(!engine.state.finished) {
@@ -317,6 +321,8 @@ $('quiz').append($('history'), $('active-question'));
 for (let i=0; i<4; i++) $('choices').children[i].children[1].children[i===0 ? 0 : 1].events.click();
 $('choices').children[4].events.click();
 assert.equal(engine.state.currentLevel, 2);
+assert.equal($('active-question').scrollOptions?.block, 'start', 'Le premier exercice inclut la vidéo.');
+$('active-question').scrollOptions = undefined;
 const original = $('question-context').querySelector('.youtube-preview');
 let player = $('question-context').querySelector('iframe');
 assert.ok(player?.src, 'Le lecteur est présent avant le premier appui.');
@@ -332,6 +338,7 @@ for (const step of [2, 3, 4]) {
   if (step === 4) $('skip').events.click();
   else submitAnswer(engine.current().bonneReponse);
   assert.equal(engine.state.levelQuestionNumber, step);
+  assert.equal($('active-question').scrollOptions, undefined, 'Les questions suivantes gardent le défilement habituel.');
   assert.equal(engine.state.tiebreakerActive, step === 4);
   assert.equal(player.parent, null, 'La réponse arrête le lecteur précédent.');
   assert.equal($('quiz').querySelectorAll('iframe').length, 1);

@@ -314,7 +314,7 @@ function renderOrientation() {
       return;
     }
     $('choices').className = 'choices';
-    renderQuestion(true);
+    renderQuestion({ afterOrientation: true });
   });
   $('choices').append(continueButton);
   $('question-title').focus({ preventScroll: true });
@@ -536,7 +536,16 @@ function parseTypedAnswer(question, rawAnswer) {
   return [...new Set(selectedChoices.map(choice => choice.valeur))];
 }
 
-function renderQuestion(scrollToTop = false) {
+function focusQuestion(afterOrientation) {
+  $('question-title').focus({ preventScroll: true });
+  if (!afterOrientation) return scrollConversationToBottom();
+  // Inclure le texte ou la vidéo qui précède le titre dans le premier exercice.
+  const scroll = () => $('active-question').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(scroll);
+  else scroll();
+}
+
+function renderQuestion({ afterOrientation = false } = {}) {
   if (typeof stopAudio === 'function') stopAudio();
   const q = engine.current();
   if (!q) {
@@ -601,7 +610,7 @@ function renderQuestion(scrollToTop = false) {
       $('answer-error').textContent = 'Cette question audio est réservée à l’environnement DEV.';
       $('answer-error').hidden = false;
     }
-    $('question-title').focus({ preventScroll: true }); scrollConversationToBottom(); return;
+    focusQuestion(afterOrientation); return;
   }
   displayedChoices = [...q.choix];
   if (q.aleatoire) {
@@ -655,9 +664,7 @@ function renderQuestion(scrollToTop = false) {
       });
       $('keyboard').append(key);
     });
-  $('question-title').focus({ preventScroll: true });
-  if (scrollToTop) scrollTestToTop();
-  else scrollConversationToBottom();
+  focusQuestion(afterOrientation);
 }
 function submitAnswer(value) {
   const q = engine.current();
