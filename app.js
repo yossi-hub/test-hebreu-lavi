@@ -211,6 +211,7 @@ function startTest() {
   resetClassRecommendations();
   previousMediaKey = '';
   previousPassage = '';
+  videoObserver?.disconnect();
   $('history').replaceChildren();
   $('welcome').hidden = true;
   $('results').hidden = true;
@@ -324,21 +325,35 @@ function stopVideoPlayback() {
   $('quiz').querySelectorAll('.youtube-preview').forEach(preview => { preview.hidden = false; });
 }
 
-function bindVideoPreview(preview) {
+// Le premier appui doit atteindre YouTube directement, même si le navigateur bloque la lecture automatique avec son.
+function showVideoPlayer(preview, autoplay = false) {
+  if (preview.hidden) return;
+  stopVideoPlayback();
   const id = preview.getAttribute('data-video-id');
-  preview.addEventListener('click', () => {
-    stopVideoPlayback();
-    const frame = document.createElement('iframe');
-    frame.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1`;
-    frame.title = 'Vidéo de compréhension en hébreu';
-    frame.className = 'question-video';
-    frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-    frame.allowFullscreen = true;
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    preview.hidden = true;
-    preview.after(frame);
-    frame.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-  });
+  const frame = document.createElement('iframe');
+  frame.src = `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&autoplay=${autoplay ? 1 : 0}`;
+  frame.title = 'Vidéo de compréhension en hébreu';
+  frame.className = 'question-video';
+  frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  preview.hidden = true;
+  preview.after(frame);
+  if (autoplay) frame.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+}
+
+// Préparer les anciennes vidéos au retour à l’écran. Observer le conteneur qui reste visible quand le bouton est masqué.
+const videoObserver = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.target.isConnected || !entry.isIntersecting || entry.intersectionRatio < 0.5) continue;
+    const preview = entry.target.querySelector('.youtube-preview');
+    if (preview) showVideoPlayer(preview);
+  }
+}, { threshold: 0.5 });
+
+function bindVideoPreview(preview) {
+  videoObserver?.observe(preview.parentElement);
+  preview.addEventListener('click', () => showVideoPlayer(preview, true));
 }
 
 function renderMedia(question) {
@@ -370,7 +385,7 @@ function renderMedia(question) {
   const mediaKey = question.media ? `${question.media.type}:${question.media.url}` : '';
   const repeatedVideo = question.media?.type === 'video' && mediaKey === previousMediaKey;
   previousMediaKey = mediaKey;
-  if (!question.media || repeatedVideo) return;
+  if (!question.media) return;
   if (question.media.type === 'audio') {
     if (typeof audioCapability === 'undefined' || !audioCapability?.enabled) return;
     const playback = createVoicePlayer(question.media.url, 'Écouter ou réécouter la question');
@@ -400,6 +415,14 @@ function renderMedia(question) {
   } else if (question.media.type === 'video') {
     const id = url.hostname === 'youtu.be' ? url.pathname.slice(1) : url.pathname.startsWith('/shorts/') ? url.pathname.split('/')[2] : url.searchParams.get('v');
     if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
+      if (repeatedVideo) {
+        const previews = $('history').querySelectorAll('.youtube-preview');
+        const last = previews[previews.length - 1];
+        if (last?.getAttribute('data-video-id') === id) {
+          showVideoPlayer(last);
+          return;
+        }
+      }
       const preview = document.createElement('button');
       preview.type = 'button';
       preview.className = 'youtube-preview';
@@ -414,8 +437,9 @@ function renderMedia(question) {
       play.setAttribute('aria-hidden', 'true');
       play.textContent = '▶';
       preview.append(thumbnail, play);
-      bindVideoPreview(preview);
       context.append(preview);
+      bindVideoPreview(preview);
+      showVideoPlayer(preview);
     }
   }
   if (question.media.type === 'video') {
