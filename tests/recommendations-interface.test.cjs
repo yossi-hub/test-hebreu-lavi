@@ -98,7 +98,7 @@ function harness(setup = {}) {
   const clock = controlledClock();
   let answer = async () => response(result());
   const context = vm.createContext({
-    URL, URLSearchParams, AbortController, console,
+    URL, URLSearchParams, AbortController, console, crypto: require('node:crypto').webcrypto,
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
     document: {
       getElementById(id) { assert.ok(elements[id], `Identifiant absent : ${id}`); return elements[id]; },
@@ -130,6 +130,7 @@ function harness(setup = {}) {
     run(`
       intakeIndex = intakeSteps.length;
       userProfile.prenom = 'Alice';
+      startTest();
       engine.state.variables.niveau_lavi = '4';
       engine.state.score = 4;
       engine.state.possible = 6;
@@ -170,6 +171,50 @@ function harness(setup = {}) {
   assert.equal(slow.elements['intake-answer'].disabled, false);
   assert.equal(slow.elements['intake-question'].textContent, published.profileQuestions[0].question);
   assert.equal(slow.clock.delays.filter(delay => delay === 2000).length, 1, 'Aucun délai supplémentaire après le chargement lent');
+
+  // Un redémarrage attend la sauvegarde du premier bilan, en succès comme en échec.
+  for (const oldSuccess of [true, false]) {
+    const race = harness();
+    await race.ready();
+    const firstCapture = deferred();
+    const participants = [];
+    const results = [];
+    race.context.fetch = async (url, options) => {
+      const payload = JSON.parse(options.body);
+      if (url === '/api/participants') {
+        participants.push(payload);
+        return participants.length === 1 ? firstCapture.promise : response({});
+      }
+      assert.equal(url, '/api/results');
+      results.push(payload);
+      return response({}, payload.submission_id === participants[0].submission_id ? oldSuccess : !oldSuccess);
+    };
+    // Mobile sans randomUUID, avec des octets connus pour vérifier la version et la variante.
+    const webcrypto = race.context.crypto;
+    race.context.crypto = { getRandomValues: bytes => bytes.fill(255) };
+    await race.show();
+    assert.equal(participants[0].submission_id, 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+    assert.equal(results.length, 0);
+    race.run("engine.state.score = 0; engine.state.mistakes.push({ id: 'tardif' }); userProfile.nom = 'Durand'");
+    race.context.crypto = webcrypto;
+    await race.click('restart');
+    await race.show();
+    assert.equal(participants.length, 1);
+    assert.equal(results.length, 0);
+    const status = race.elements['result-email-status'];
+    assert.match(status.textContent, /Envoi de ton bilan/);
+    firstCapture.resolve(response({}));
+    await tick();
+    assert.equal(participants.length, 2);
+    assert.equal(results.length, 2);
+    assert.equal(results[0].submission_id, participants[0].submission_id);
+    assert.equal(results[0].nom, '');
+    assert.equal(results[0].score, 4);
+    assert.deepEqual(results[0].erreurs, []);
+    assert.equal(results[1].submission_id, participants[1].submission_id);
+    assert.equal(results[1].nom, 'Durand');
+    assert.match(status.textContent, oldSuccess ? /pas pu être envoyé/ : /bien été transmis/);
+  }
 
   // Le résultat et son envoi restent disponibles sans autoriser les recommandations.
   const h = harness();

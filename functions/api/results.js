@@ -1,7 +1,7 @@
 import { internalLocationHtml, locationFromRequest } from '../../lib/location.js';
-import { markNotification, saveParticipation } from '../../lib/participations.js';
+import { claimResult, markNotification, saveParticipation } from '../../lib/participations.js';
 import { internationalPhone, syncBrevoContact } from '../../lib/brevo.js';
-import { normalizeMistakes, PROFESSIONAL_OULPANS, syncAirtableParticipant } from '../../lib/airtable-participants.js';
+import { normalizeMistakes, PROFESSIONAL_OULPANS, syncAirtableParticipant, validAttemptId } from '../../lib/airtable-participants.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -31,6 +31,9 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: 'Corps JSON invalide' }, 400);
   }
 
+  if (input.submission_id !== undefined && !validAttemptId(input.submission_id)) {
+    return json({ ok: false, error: 'Identifiant de passage invalide.' }, 400);
+  }
   const payload = {
     prenom: clean(input.prenom, 80),
     nom: clean(input.nom, 80),
@@ -72,13 +75,23 @@ export async function onRequestPost({ request, env }) {
   payload.location = locationFromRequest(request);
   // This additional field is mapped only in Make's internal notification.
   payload.internal_location_html = internalLocationHtml(payload.location);
+  // The client UUID is an idempotency key, never the ID of an internal participation.
+  const prior = await claimResult(env.QUIZ_DB, input.submission_id, payload);
+  if (prior === 'failed') return json({ ok: false, error: 'Transmission refusée' }, 502);
+  if (prior) return json({ ok: true }, prior === 'pending' ? 202 : 200);
   const saved = await saveParticipation(env.QUIZ_DB, payload);
   const mark = status => saved ? markNotification(env.QUIZ_DB, payload.participation_id, status) : Promise.resolve();
 
   // Independent delivery: Brevo still receives the result when Make is unavailable.
   // Awaited before returning so Pages does not discard an unfinished request.
+  const airtableSync = syncAirtableParticipant(env, { ...payload, erreurs, oulpans_professionnels: choices },
+    env.QUIZ_DB, { attemptId: input.submission_id });
+  // A prior delivery may have happened during a D1 outage, before we had a receipt.
+  if (input.submission_id && (await airtableSync).replayed) {
+    await mark('duplicate');
+    return json({ ok: true });
+  }
   const brevoSync = syncBrevoContact(env, payload, saved ? env.QUIZ_DB : undefined);
-  const airtableSync = syncAirtableParticipant(env, { ...payload, erreurs, oulpans_professionnels: choices }, env.QUIZ_DB);
   try {
     return await sendToMake(env, payload, mark);
   } finally {

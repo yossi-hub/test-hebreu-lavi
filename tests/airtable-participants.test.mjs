@@ -19,7 +19,7 @@ const request = body => new Request('https://test.oulpanlavi.com/api/results', {
 function database() {
   const sqlite = new DatabaseSync(':memory:');
   return {sqlite,binding:{prepare(sql) { const s=sqlite.prepare(sql); return {
-    run:async()=>s.run(), all:async()=>({results:s.all()}), bind:(...values)=>({run:async()=>s.run(...values)}),
+    run:async()=>s.run(), all:async()=>({results:s.all()}), bind:(...values)=>({run:async()=>s.run(...values),first:async()=>s.get(...values)}),
   }; }}};
 }
 
@@ -54,6 +54,7 @@ test('Completed tests map professional oulpans to Airtable without changing plac
   const writes = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url === env.MAKE_WEBHOOK_URL) return new Response('Accepted');
+    if (!options.method) return Response.json({ records: [] });
     assert.equal(url, 'https://api.airtable.com/v0/appNbwmEyVQsXA25U/tbl2K2rz483T9kP6X');
     assert.equal(options.method, 'PATCH');
     writes.push(JSON.parse(options.body).records[0].fields);
@@ -74,26 +75,140 @@ test('Completed tests map professional oulpans to Airtable without changing plac
   }
 });
 
-test('Start and repeated completions use the same email; restart preserves the completed result', async t => {
-  const db=database(); t.after(()=>db.sqlite.close());
-  const records=new Map(); let writes=0;
-  t.mock.method(globalThis,'fetch',async(url,options)=>{
-    assert.equal(options.headers.Authorization,'Bearer test-token');
-    if(options.method!=='PATCH') return Response.json({records:[...records.values()]});
-    const body=JSON.parse(options.body); writes++;
-    assert.deepEqual(body.performUpsert.fieldsToMergeOn,[f.email]);
-    const fields=body.records[0].fields, prior=records.get(fields[f.email]);
-    const record={id:prior?.id || 'recTest',fields:{...prior?.fields,...fields}};
-    records.set(fields[f.email],record); return Response.json({records:[record]});
+const firstId = 'c0d8c150-62ea-4aa3-9778-feee7d9d4def';
+const secondId = 'c0d8c150-62ea-4aa3-9778-feee7d9d4dee';
+
+function mockServices(t, initial = []) {
+  const rows = structuredClone(initial);
+  const emails = [], contacts = [], writes = [], reads = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === env.MAKE_WEBHOOK_URL) {
+      emails.push(JSON.parse(options.body));
+      return new Response('Accepted');
+    }
+    if (url === 'https://api.brevo.com/v3/contacts') {
+      contacts.push(JSON.parse(options.body));
+      return new Response(null, {status:204});
+    }
+    assert.equal(options.headers.Authorization, 'Bearer test-token');
+    assert.equal(new URL(url).pathname, '/v0/appNbwmEyVQsXA25U/tbl2K2rz483T9kP6X');
+    if (!options.method) {
+      reads.push(new URL(url).searchParams);
+      return Response.json({records: rows});
+    }
+    assert.equal(options.method, 'PATCH');
+    const body = JSON.parse(options.body);
+    writes.push(body);
+    const records = body.records.map(({id, fields}) => {
+      let row;
+      if (id) {
+        row = rows.find(row => row.id === id);
+        assert.ok(row);
+      } else {
+        assert.deepEqual(body.performUpsert.fieldsToMergeOn, [f.attempt, f.email]);
+        row = rows.find(row => row.fields[f.attempt] === fields[f.attempt] && row.fields[f.email] === fields[f.email]);
+        if (!row) {
+          row = { id: 'recTest' + rows.length, createdTime:new Date().toISOString(), fields:{} };
+          rows.push(row);
+        }
+      }
+      Object.assign(row.fields, fields);
+      return row;
+    });
+    return Response.json({records});
   });
-  assert.equal((await syncAirtableParticipant(env,payload,db.binding,{started:true})).status,'accepted');
-  assert.equal(records.get(payload.email).fields[f.status],'Commencé');
-  for(const level of [3,5]) assert.equal((await syncAirtableParticipant(env,{...payload,niveau_lavi:level},db.binding)).status,'accepted');
-  await syncAirtableParticipant(env,payload,db.binding,{started:true});
-  assert.equal(records.size,1); assert.equal(writes,3);
-  assert.equal(records.get(payload.email).fields[f.status],'Terminé');
-  assert.equal(records.get(payload.email).fields[f.level],'5');
-  assert.equal(db.sqlite.prepare('SELECT status FROM airtable_sync').get().status,'accepted');
+  return { rows, emails, contacts, writes, reads };
+}
+
+test('Two real attempts, one row per attempt, no duplicate deliveries or downgrade on replay', async t => {
+  const db = database(); t.after(() => db.sqlite.close());
+  const { rows, contacts, emails, reads } = mockServices(t);
+  const live = { ...env, QUIZ_DB: db.binding, BREVO_API_KEY: 'test-key' };
+  const submit = async (handler, body) => assert.equal((await handler({ request: request(body), env: live })).status, 200);
+  const first = { ...payload, submission_id:firstId, preselection_oulpan:'experts_comptables' };
+  await submit(start, first);
+  await submit(start, first);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].fields[f.status], 'Commencé');
+  assert.equal(rows[0].fields[f.count], 1);
+  assert.deepEqual(rows[0].fields[f.professionalOulpans], ['Experts-comptables']);
+  assert.ok(!rows[0].fields[f.suppress]);
+  assert.equal(contacts.length + emails.length, 0);
+  await submit(finish, {...first, oulpans_professionnels:['non_merci']});
+  assert.equal(rows[0].fields[f.status], 'Terminé');
+  assert.equal(rows[0].fields[f.level], '3');
+  assert.equal(rows[0].fields[f.change], undefined);
+  assert.deepEqual(rows[0].fields[f.professionalOulpans], ['Non merci']);
+  const old = structuredClone(rows[0]);
+  const second = { ...payload, email:'TEST@example.com', telephone:'+33712345678', submission_id:secondId, niveau_lavi:5, erreurs:[] };
+  await submit(start, second);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].fields[f.count], 2);
+  assert.equal(rows[1].fields[f.suppress], true);
+  assert.equal(rows[1].fields[f.status], 'Commencé');
+  assert.equal(rows[1].fields[f.score], undefined);
+  assert.equal(contacts.length, 1);
+  await submit(finish, second);
+  await submit(start, second);
+  await submit(finish, first);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], old);
+  assert.equal(rows[1].fields[f.status], 'Terminé');
+  assert.equal(rows[1].fields[f.change], 2);
+  assert.equal(rows[1].fields[f.mistakes], 0);
+  assert.equal(rows[1].fields[f.phone], second.telephone);
+  assert.equal(emails.length, 2);
+  assert.ok(emails.every(value => !('submission_id' in value)));
+  assert.deepEqual(contacts.map(c => c.attributes.NIVEAU_LAVI), [3, 5]);
+  assert.ok(contacts.every(c => c.updateEnabled && c.email === payload.email));
+  assert.equal(db.sqlite.prepare('SELECT count(*) AS n FROM test_participations').get().n, 2);
+  assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM airtable_sync WHERE status != 'accepted'").get().n, 0);
+  assert.ok(reads[0].get('filterByFormula').includes(firstId));
+  assert.ok(!reads[0].getAll('fields[]').includes(f.details));
+});
+
+test('Latest unfinished intake is eligible once and a completion cancels pending alerts', async t => {
+  const { rows } = mockServices(t);
+  const intake = attemptId => syncAirtableParticipant(env, payload, null, {started:true, attemptId});
+  await intake(firstId);
+  await intake(secondId);
+  assert.deepEqual(rows.map(row => !!row.fields[f.suppress]), [true, false]);
+  await syncAirtableParticipant(env, payload, null, {attemptId:firstId});
+  assert.equal(rows[0].fields[f.status], 'Terminé');
+  assert.equal(rows[1].fields[f.suppress], true);
+  assert.equal(rows[1].fields[f.status], 'Commencé');
+});
+
+test('Missed intake, earlier alerts and old completed rows are handled without overwriting history', async t => {
+  const prior = [
+    {id:'recRecent',fields:{[f.email]:payload.email,[f.date]:'2026-10-10',[f.status]:'Terminé',[f.level]:'5',[f.phone]:'+33700000000'}},
+    {id:'recPast',fields:{[f.email]:payload.email,[f.date]:'2026-10-01',[f.status]:'Terminé',[f.level]:'2'}},
+    {id:'recSent',fields:{[f.email]:payload.email,[f.date]:'2026-10-11',[f.status]:'Commencé',[f.sent]:true}},
+  ];
+  const {rows, emails} = mockServices(t, prior);
+  for (let i=0; i<2; i++) await finish({request:request({...payload, submission_id:firstId}),env});
+  assert.equal(rows.length,4);
+  assert.deepEqual(rows.slice(0,3),prior);
+  assert.equal(rows[3].fields[f.change], -2);
+  assert.equal(rows[3].fields[f.count], 4);
+  assert.equal(rows[3].fields[f.status], 'Terminé');
+  assert.equal(emails.length, 1);
+  await start({request:request(payload),env});
+  await finish({request:request(payload),env});
+  assert.equal(rows.length,5);
+  assert.equal(rows[4].fields[f.change],0);
+  assert.equal(rows[4].fields[f.status], 'Terminé');
+});
+
+test('Malformed IDs and attempts belonging to another address cannot modify a record', async t => {
+  t.mock.method(console,'error',()=>{});
+  const {writes,emails,reads} = mockServices(t,[{id:'recSomeone',fields:{[f.email]:'other@example.com',[f.attempt]:firstId}}]);
+  for (const submission_id of ['bad', null, [firstId], "abc' OR(1)"]) {
+    for(const handler of [start,finish]) assert.equal((await handler({request:request({...payload,submission_id}),env})).status,400);
+  }
+  assert.equal(reads.length,0);
+  assert.equal((await start({request:request({...payload,submission_id:firstId}),env})).status,502);
+  assert.equal(emails.length+writes.length,0);
 });
 
 test('Intake stores the opt-in but cannot send Make emails or Brevo contacts',async t=>{
@@ -134,48 +249,6 @@ test('Only the experts-comptables intake marker adds a provisional choice, super
   assert.deepEqual(writes.at(-1)[f.professionalOulpans], ['Non merci']);
 });
 
-test('A tagged restart fills only an unanswered, unfinished record and still updates changed phones', async t => {
-  let existing;
-  const writes = [];
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (options.method !== 'PATCH') return Response.json({ records: [{ id: 'recExisting', fields: existing }] });
-    assert.match(String(url), /\/recExisting$/);
-    writes.push(JSON.parse(options.body).fields);
-    return Response.json({ id: 'recExisting' });
-  });
-  const tagged = { ...payload, preselection_oulpan: 'experts_comptables' };
-  const samePhone = { [f.status]: 'Commencé', [f.phone]: payload.telephone };
-  for (existing of [
-    samePhone,
-    { ...samePhone, [f.professionalOulpans]: ['Non merci'] },
-    { ...samePhone, [f.professionalOulpans]: ['Médical'] },
-    { ...samePhone, [f.status]: 'Terminé' },
-    { [f.status]: 'Terminé', [f.score]: 8 },
-    { [f.status]: 'Commencé', [f.professionalOulpans]: [] },
-  ]) {
-    assert.equal((await start({ request: request(tagged), env })).status, 200);
-  }
-  assert.deepEqual(writes, [
-    { [f.professionalOulpans]: ['Experts-comptables'] },
-    { [f.phone]: payload.telephone },
-    { [f.phone]: payload.telephone, [f.professionalOulpans]: ['Experts-comptables'] },
-  ]);
-});
-
-test('Restart updates only the phone of an existing completed participant and preserves results', async t => {
-  const calls=[];
-  t.mock.method(globalThis,'fetch',async(url,options)=>{
-    calls.push({url:String(url),options});
-    if(options.method==='PATCH') return Response.json({id:'recExisting'});
-    assert.equal(new URL(url).searchParams.get('returnFieldsByFieldId'),'true');
-    return Response.json({records:[{id:'recExisting',fields:{[f.status]:'Terminé',[f.score]:8,[f.details]:'Previous mistakes'}}]});
-  });
-  assert.equal((await start({request:request({...payload,telephone:'0033 6 12 34 56 78'}),env})).status,200);
-  assert.equal(calls.length,2);
-  assert.match(calls[1].url,/\/recExisting$/);
-  assert.deepEqual(JSON.parse(calls[1].options.body),{fields:{[f.phone]:'+33612345678'}});
-});
-
 test('Airtable failure preserves the complete data and does not block existing result deliveries',async t=>{
   const db=database();t.after(()=>db.sqlite.close());
   t.mock.method(console,'error',()=>{});
@@ -198,10 +271,36 @@ test('Airtable failure preserves the complete data and does not block existing r
 test('Airtable still saves when Make fails, malformed errors never reach any service',async t=>{
   t.mock.method(console,'error',()=>{});
   let airtable=0;
-  t.mock.method(globalThis,'fetch',async(url)=>{
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(!options.method) return Response.json({records:[]});
     if(String(url).startsWith('https://api.airtable.com')) {airtable++;return Response.json({records:[{id:'recTest'}]});}
     return new Response(null,{status:503});
   });
   assert.equal((await finish({request:request(payload),env})).status,502); assert.equal(airtable,1);
   assert.equal((await finish({request:request({...payload,erreurs:[null]}),env})).status,400);assert.equal(airtable,1);
+});
+
+test('Replaying after D1 recovery cannot send an old level to Brevo or email twice', async t => {
+  const db = database(); t.after(() => db.sqlite.close());
+  const { rows, emails, contacts } = mockServices(t);
+  const body = {...payload, submission_id:firstId};
+  for (const QUIZ_DB of [undefined, db.binding, db.binding]) {
+    const response = await finish({request:request(body), env:{...env,QUIZ_DB,BREVO_API_KEY:'test'}});
+    assert.equal(response.status,200);
+  }
+  assert.equal(rows.length,1);
+  assert.equal(emails.length,1);
+  assert.equal(contacts.length,1);
+  assert.equal(db.sqlite.prepare('SELECT webhook_status FROM test_participations').get().webhook_status, 'duplicate');
+});
+
+test('Two concurrent requests for the same result have only one delivery', async t => {
+  const db = database(); t.after(() => db.sqlite.close());
+  const { rows, emails, contacts } = mockServices(t);
+  const submit = () => finish({request:request({...payload,submission_id:firstId}),env:{...env,QUIZ_DB:db.binding,BREVO_API_KEY:'test'}});
+  const result = await Promise.all([submit(),submit()]);
+  assert.ok(result.every(response => response.ok));
+  assert.equal(rows.length,1);
+  assert.equal(emails.length,1);
+  assert.equal(contacts.length,1);
 });

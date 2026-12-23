@@ -76,6 +76,7 @@ const context=vm.createContext({assert,URL,URLSearchParams,FormData,Blob,AbortCo
   getElementById(id) {assert.ok(elements[id],`Identifiant absent : ${id}`);return elements[id];},
   createElement(tag) {const e=new Element(tag);created.push(e);return e;},
 }});
+context.crypto=require('node:crypto').webcrypto;
 context.scrollPositions=[];
 context.location={search:'',hash:''};
 context.addEventListener=(name,fn)=>{ if(name==='hashchange') context.onHashChange=fn; };
@@ -159,6 +160,10 @@ assert.equal($('intake-professional').hidden,true);
 assert.equal($('standard-title').hidden,false);
 assert.equal($('accountants-title').hidden,true);
 $('start').events.click();
+$('start').events.click();
+assert.equal(participantPayloads.length,1);
+const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+assert.match(participantPayloads[0].submission_id,uuidV4);
 assert.ok(!('preselection_oulpan' in participantPayloads[0]));
 assert.equal(userProfile.jeu_concours_hanouka,false);
 assert.equal(testIntroShown,true);
@@ -230,7 +235,7 @@ function chooseInterest(index) {
 }
 confirmInterests();
 assert.equal($('results').hidden,true);
-assert.equal(resultEmailSent,false);
+assert.equal(activeSubmission.resultSent,false);
 chooseInterest(0);
 chooseInterest(2);
 assert.equal($('professional-submit').disabled,false);
@@ -243,7 +248,7 @@ chooseInterest(4);
 chooseInterest(0);
 chooseInterest(3);
 assert.equal($('professional-none').checked,false);
-assert.equal(resultEmailSent,false);
+assert.equal(activeSubmission.resultSent,false);
 confirmInterests();
 confirmInterests();
 assert.equal($('professional-form').hidden,true);
@@ -254,6 +259,7 @@ assert.equal($('results').hidden,false);
 await new Promise(setImmediate);
 vm.runInContext(`
 assert.equal(resultPayloads.length,1);
+assert.equal(resultPayloads[0].submission_id,participantPayloads[0].submission_id);
 assert.equal(resultPayloads[0].jeu_concours_hanouka,false);
 assert.equal(resultPayloads[0].score,21);
 assert.equal(resultPayloads[0].points_possibles,21);
@@ -264,6 +270,10 @@ assert.equal(engine.state.variables.niveau_lavi,'9');
 assert.match($('result-summary').textContent,/indicatif/);
 assert.equal($('history').children.length,expectedHistory);
 $('restart').events.click();
+$('restart').events.click();
+assert.equal(participantPayloads.length,2);
+assert.match(participantPayloads[1].submission_id,uuidV4);
+assert.notEqual(participantPayloads[0].submission_id,participantPayloads[1].submission_id);
 assert.equal($('professional-step').hidden,true);
 assert.equal(professionalChoices.some(input=>input.checked),false);
 assert.equal($('professional-submit').disabled,true);
@@ -310,6 +320,8 @@ confirmInterests();
 await new Promise(setImmediate);
 vm.runInContext(`
 assert.equal(resultPayloads.at(-1).oulpans_professionnels.join(','),'non_merci');
+assert.equal(resultPayloads.at(-1).submission_id,participantPayloads.at(-1).submission_id);
+assert.equal(new Set(participantPayloads.map(p=>p.submission_id)).size,participantPayloads.length);
 $('restart').events.click();
 assert.ok(!('preselection_oulpan' in participantPayloads.at(-1)));
 assert.equal(professionalChoices.some(input=>input.checked),false);

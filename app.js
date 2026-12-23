@@ -154,8 +154,7 @@ let displayedChoices = [];
 let selection = new Set();
 let orientationSelections = new Map();
 let testIntroShown = false;
-let resultEmailSent = false;
-let participantCapture = Promise.resolve();
+let activeSubmission = null;
 let recommendationRequest = 0;
 let recommendationController = null;
 let recommendationConsent = false;
@@ -191,15 +190,30 @@ function updateLinkedOulpan() {
 updateLinkedOulpan();
 globalThis.addEventListener?.('hashchange', updateLinkedOulpan);
 
-function startTest() {
-  if (intakeIndex < intakeSteps.length) return;
+function createSubmissionId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  // Les anciens navigateurs mobiles disposent de getRandomValues sans randomUUID.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+function startTest(source = 'welcome') {
+  if (intakeIndex < intakeSteps.length || $(source).hidden) return;
+  const id = createSubmissionId();
   const preselection = !$('welcome').hidden && !$('intake-professional').hidden && $('intake-accountants').checked
     ? 'experts_comptables' : undefined;
-  participantCapture = fetch('/api/participants', {
+  const body = JSON.stringify({ ...userProfile, submission_id: id, preselection_oulpan: preselection });
+  const capture = () => fetch('/api/participants', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ ...userProfile, preselection_oulpan: preselection }),
+    body,
     keepalive: true,
   }).catch(() => {});
+  // Un redémarrage immédiat attend la sauvegarde précédente sans bloquer les questions.
+  const participantCapture = activeSubmission?.pending ? activeSubmission.pending.then(capture) : capture();
+  activeSubmission = { id, participantCapture, resultSent: false, pending: null };
   if (typeof stopAudio === 'function') {
     stopAudio(); audioDemoMode = false; engine = createQuizEngine(questions, parcours);
     $('audio-demo-return').hidden = true; $('audio-debug').hidden = true;
@@ -207,7 +221,6 @@ function startTest() {
   engine.reset();
   orientationSelections = new Map();
   testIntroShown = false;
-  resultEmailSent = false;
   resetClassRecommendations();
   previousMediaKey = '';
   previousPassage = '';
@@ -816,36 +829,43 @@ $('professional-form').addEventListener('submit', event => {
 });
 
 async function sendResult(state, professionalInterests) {
-  if (resultEmailSent) return;
-  resultEmailSent = true;
+  const submission = activeSubmission;
+  if (!submission || submission.resultSent) return;
+  submission.resultSent = true;
   const status = $('result-email-status');
   status.textContent = 'Envoi de ton bilan…';
   try {
-    // Finish after intake capture so a slow start request cannot overwrite the final result.
-    await participantCapture;
+    // Recommencer peut réinitialiser le moteur pendant l'enregistrement du profil.
+    const body = JSON.stringify({
+      submission_id: submission.id,
+      prenom: userProfile.prenom,
+      nom: userProfile.nom,
+      email: userProfile.email,
+      telephone: userProfile.telephone,
+      jeu_concours_hanouka: userProfile.jeu_concours_hanouka,
+      format_cours: userProfile.format_cours,
+      niveau_lavi: state.variables.niveau_lavi,
+      score: state.score,
+      points_possibles: state.possible,
+      questions_evaluees: state.attempted,
+      raison_fin: state.reason,
+      oulpans_professionnels: professionalInterests,
+      erreurs: state.mistakes,
+    });
+    await submission.participantCapture;
     const response = await fetch('/api/results', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        prenom: userProfile.prenom,
-        nom: userProfile.nom,
-        email: userProfile.email,
-        telephone: userProfile.telephone,
-        jeu_concours_hanouka: userProfile.jeu_concours_hanouka,
-        format_cours: userProfile.format_cours,
-        niveau_lavi: state.variables.niveau_lavi,
-        score: state.score,
-        points_possibles: state.possible,
-        questions_evaluees: state.attempted,
-        raison_fin: state.reason,
-        oulpans_professionnels: professionalInterests,
-        erreurs: state.mistakes,
-      }),
+      body,
     });
     if (!response.ok) throw new Error('Envoi refusé');
-    status.textContent = 'Ton bilan a bien été transmis.';
+    if (submission === activeSubmission) status.textContent = 'Ton bilan a bien été transmis.';
   } catch (error) {
-    status.textContent = 'Ton bilan n’a pas pu être envoyé automatiquement. Préviens le professeur Lavi.';
+    if (submission === activeSubmission) {
+      status.textContent = 'Ton bilan n’a pas pu être envoyé automatiquement. Préviens le professeur Lavi.';
+    }
+  } finally {
+    submission.pending = null;
   }
 }
 
@@ -1124,7 +1144,7 @@ function showResults(professionalInterests) {
   $('result-title').textContent = `Merci ${userProfile.prenom}, voici ton bilan.`;
   $('result-level').textContent = `Niveau ${state.variables.niveau_lavi}`;
   $('result-summary').textContent = `${messages[state.reason]} Ce positionnement est indicatif.`;
-  sendResult(state, professionalInterests);
+  if (activeSubmission && !activeSubmission.resultSent) activeSubmission.pending = sendResult(state, professionalInterests);
   resetClassRecommendations(state);
   $('result-title').focus({ preventScroll: true });
   scrollConversationToBottom();
@@ -1147,8 +1167,8 @@ $('next').addEventListener('click', () => {
   if (!engine.state.answered || engine.state.finished) return;
   archiveExchange(); engine.next(); renderQuestion();
 });
-$('start').addEventListener('click', startTest);
-$('restart').addEventListener('click', startTest);
+$('start').addEventListener('click', () => startTest());
+$('restart').addEventListener('click', () => startTest('results'));
 $('welcome-description').textContent = 'Le parcours s’adapte à tes réponses. Chaque texte ou vidéo est suivi d’au moins trois questions.';
 beginIntakeConversation();
 
