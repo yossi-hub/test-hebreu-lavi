@@ -19,6 +19,21 @@
         <li>Pour une question écrite, laisse <strong>Fichier audio</strong> vide. Pour une question à écouter, dépose ton enregistrement. Renseigne <strong>Prompt d’évaluation</strong> pour chaque réponse vocale.</li>
         <li>Passe <strong>État éditorial</strong> à <strong>Validée</strong>, puis clique sur <strong>Actualiser depuis Airtable</strong>. Les brouillons audio restent dans Airtable.</li>
       </ol>
+      <details class="admin-guide" id="accountants-guide">
+        <summary>Gérer le parcours des experts-comptables</summary>
+        <p>Le <a href="/#experts-comptables">lien experts-comptables</a> propose un mini-test facultatif après le bilan. Sa note est indépendante du niveau Lavi.</p>
+        <p><strong>Pour retirer une question existante</strong>, choisis « Général uniquement » dans <strong>Parcours</strong>. Laisse la ligne active. Pour la rétablir, choisis « Tous » ou vide la cellule. Garde les questions de profil et les quatre questions d’orientation communes.</p>
+        <p>Conserve au moins trois questions par niveau et pour chaque texte ou vidéo conservé. Si tu retires une question d’un niveau à trois questions, la question de départage peut prendre sa place. L’application vérifie les groupes avant de publier.</p>
+        <p><strong>Pour ajouter un texte et ses questions</strong></p>
+        <ol>
+          <li>Crée au moins trois nouvelles lignes. Choisis « Experts-comptables » dans <strong>Parcours</strong> et laisse les questions en brouillon pendant la saisie.</li>
+          <li>Indique le même <strong>Groupe support</strong> sur ces lignes, par exemple <code>compta-01</code>. Numérote les lignes 1, 2, 3… dans <strong>Position dans le bloc</strong>. Colle le texte hébreu une seule fois dans <strong>Texte support</strong>.</li>
+          <li>Écris une question par ligne dans <strong>Texte</strong>. Dans chaque cellule <strong>Réponses du mini-test</strong>, écris une proposition par ligne, de 2 à 10. Place un astérisque <code>*</code> devant la seule bonne réponse. Laisse les champs JSON vides.</li>
+          <li>Pour une question indépendante, laisse le groupe et le texte support vides. Si tu mélanges plusieurs groupes ou questions indépendantes, indique un <strong>Ordre global</strong> distinct pour chacun.</li>
+          <li>Passe uniquement les nouvelles lignes prêtes à « Validée » dans <strong>État éditorial</strong>. Clique sur <strong>Actualiser depuis Airtable</strong> pour publier toutes les modifications prêtes des deux parcours français. Les brouillons du mini-test restent privés.</li>
+        </ol>
+        <p>Les résultats figurent dans les colonnes <strong>Score comptabilité</strong> et <strong>Total comptabilité</strong> de la fiche du passage. Sans question métier validée, le mini-test reste masqué.</p>
+      </details>
       <details class="admin-guide">
         <summary>Modifier le mini-test du texte (niveau 9)</summary>
         <p>Le texte <strong dir="rtl" lang="he">שבת בעיר – תל אביב וירושלים</strong> fait partie du calcul du niveau. Toutes les questions du groupe sont posées dans le mini-test : actuellement 7 questions, avec un seuil de 6/7 pour conseiller le niveau 10.</p>
@@ -30,7 +45,7 @@
           <li>Le laboratoire ci-dessous inclut les brouillons. Pour publier dans le parcours réel, passe les questions à <strong>Validée</strong>, puis actualise ici.</li>
         </ol>
       </details>
-      <p><a class="primary" href="/?lab=1">🧪 Tester mes questions, brouillons inclus</a></p>
+      <p><a class="primary" href="/?lab=1">🧪 Tester les exercices audio et de lecture du parcours général</a></p>
       <div class="admin-actions">
         <button id="publish-draft" class="primary" type="button" disabled>Actualiser depuis Airtable</button>
         <a id="open-published" class="primary" href="/" hidden>Ouvrir l’application mise à jour</a>

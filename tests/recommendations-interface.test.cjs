@@ -98,6 +98,7 @@ function harness(setup = {}) {
   const clock = controlledClock();
   let answer = async () => response(result());
   const context = vm.createContext({
+    location: { hash: setup.hash || '', search: '' },
     URL, URLSearchParams, AbortController, console, crypto: require('node:crypto').webcrypto,
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
     document: {
@@ -109,7 +110,9 @@ function harness(setup = {}) {
     fetch: async (url, options = {}) => {
       calls.push({ url, options });
       if (url === '/api/recommendations') return answer(url, options);
-      if (url === '/api/question-set' && setup.questionSetResponse) return setup.questionSetResponse();
+      if (url.startsWith('/api/question-set') && setup.questionSetResponse) return setup.questionSetResponse();
+      if (url === '/api/results' && setup.submitResult) return setup.submitResult();
+      if (url === '/api/accountants' && setup.submitMini) return setup.submitMini();
       return response({ ok: true });
     },
   });
@@ -171,6 +174,82 @@ function harness(setup = {}) {
   assert.equal(slow.elements['intake-answer'].disabled, false);
   assert.equal(slow.elements['intake-question'].textContent, published.profileQuestions[0].question);
   assert.equal(slow.clock.delays.filter(delay => delay === 2000).length, 1, 'Aucun délai supplémentaire après le chargement lent');
+
+  // Le lien, et non le choix commercial, détermine le parcours. La note métier
+  // reste liée au même identifiant, même lorsque le bilan est encore en vol.
+  const miniQuestions = [1,2,3].map(n => ({
+    id: 'metier-' + n, texte: 'מָה ' + n + '?', supportGroup: 'compta', supportText: 'טֶקְסְט',
+    choix: [{valeur:'1',libelle:'כן'}, {valeur:'2',libelle:'לא'}],
+  }));
+  function branch(hash, items, send, mini) {
+    return harness({
+      hash,
+      questionSetResponse: () => response({version:'v123',snapshot:{...published, accountantsQuestions:items}}),
+      submitResult: send,
+      submitMini: mini,
+    });
+  }
+  for (const [hash, items] of [['', miniQuestions], ['#experts-comptables-autre', miniQuestions], ['#experts-comptables', []]]) {
+    const regular = branch(hash, items);
+    await regular.show();
+    assert.equal(regular.elements['accountants-mini'].hidden, true);
+    assert.ok(!regular.calls.some(c=>c.url==='/api/accountants'));
+    assert.equal(regular.calls[0].url, '/api/question-set' + (hash === '#experts-comptables' ? '?parcours=experts-comptables' : ''));
+  }
+  const mainSaved = deferred();
+  let first = true;
+  const accounting = branch('#experts-comptables', miniQuestions, () => mainSaved.promise, () => {
+    if (first) { first = false; throw new Error('offline'); }
+    return response({ok:true,score:1,total:3});
+  });
+  await accounting.ready();
+  accounting.run("userProfile.email='controle@example.invalid'; $('intake-accountants').checked=false");
+  await accounting.show();
+  const e = accounting.elements;
+  const professionalResults = () => accounting.calls.filter(call => call.url === '/api/accountants');
+  const bill = JSON.parse(accounting.calls.find(c=>c.url==='/api/results').options.body);
+  const beginning = JSON.parse(accounting.calls.find(c=>c.url==='/api/participants').options.body);
+  assert.equal(beginning.parcours, 'experts-comptables');
+  assert.equal(bill.parcours, beginning.parcours);
+  assert.equal(bill.submission_id, beginning.submission_id);
+  assert.equal(beginning.preselection_oulpan, undefined);
+  assert.equal(e['accountants-mini'].hidden, false);
+  assert.equal(e['accountants-exercise'].hidden, true);
+  e['accountants-start'].onclick();
+  assert.equal(e['accountants-passage'].textContent, 'טֶקְסְט');
+  assert.equal(e['accountants-question'].textContent, 'מָה 1?');
+  const choices = e['accountants-options'];
+  e['accountants-next'].onclick();
+  assert.match(e['accountants-position'].textContent,/1 sur 3/);
+  choices.children[1].events.click();
+  choices.children[0].events.click();
+  assert.equal(choices.children[1].getAttribute('aria-pressed'),'false');
+  e['accountants-next'].onclick();
+  e['accountants-skip'].onclick();
+  choices.children[1].events.click();
+  const pendingMini = e['accountants-next'].onclick();
+  e['accountants-next'].onclick();
+  assert.equal(professionalResults().length,0);
+  mainSaved.resolve(response({ok:true}));
+  await pendingMini;
+  assert.equal(e['accountants-retry'].hidden,false);
+  await e['accountants-retry'].onclick();
+  assert.equal(professionalResults().length,2);
+  assert.equal(professionalResults()[0].options.body,professionalResults()[1].options.body);
+  const sentMini = JSON.parse(professionalResults()[1].options.body);
+  assert.deepEqual(sentMini,{submission_id:beginning.submission_id,email:'controle@example.invalid',version:'v123',
+    answers:[{id:'metier-1',answer:'1'},{id:'metier-2',answer:null},{id:'metier-3',answer:'2'}]});
+  assert.match(e['accountants-status'].textContent,/1 sur 3/);
+  assert.equal(e['result-level'].textContent,'Niveau 4');
+  assert.equal(accounting.run('engine.state.score'), 4);
+  assert.equal(accounting.calls.filter(c=>c.url==='/api/results').length,1);
+  assert.equal(accounting.requests().length,0);
+  await accounting.click('restart');
+  assert.equal(e['accountants-mini'].hidden,true);
+  await accounting.show();
+  assert.equal(e['accountants-status'].textContent,'');
+  assert.equal(e['accountants-start'].hidden,false);
+  assert.equal(e['accountants-exercise'].hidden,true);
 
   // Un redémarrage attend la sauvegarde du premier bilan, en succès comme en échec.
   for (const oldSuccess of [true, false]) {

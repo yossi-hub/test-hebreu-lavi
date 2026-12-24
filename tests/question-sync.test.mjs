@@ -160,3 +160,38 @@ test('Deux clics simultanés et le délai partagé ne multiplient pas les appels
     assert.equal(fetches, 2);
   } finally { release(); globalThis.fetch = original; db.close(); }
 });
+
+test('Le parcours réservé ne transmet ni corrigé, ni brouillon, ni question de niveau écartée', async t => {
+  const { db, env, records } = fixture();
+  t.after(() => db.close());
+  const hiddenId = base.parcours.adaptive.tests['1'].primary[0];
+  records.find(row => row.fields[FIELDS.id] === hiddenId).fields[FIELDS.track] = 'Général uniquement';
+  const fields = {
+    [FIELDS.track]: 'Experts-comptables', [FIELDS.editorialState]: 'Validée',
+    [FIELDS.text]: 'מי הלקוח?', [FIELDS.miniChoices]: 'לקוח א\n*לקוח ב',
+  };
+  records.push({ id: 'recCompta', fields }, { id: 'recDraft', fields: {
+    ...fields, [FIELDS.text]: 'Brouillon privé', [FIELDS.editorialState]: 'Brouillon',
+  } });
+  t.mock.method(globalThis, 'fetch', async url => new URL(url).hostname === 'api.airtable.com'
+    ? Response.json({ records }) : new Response(wav));
+  const result = await onRequestPost({request:request(),env});
+  assert.equal(result.status, 200);
+  const get = async query => (await getQuestions({request:new Request(origin + '/api/question-set' + query),env})).json();
+  const classic = await get(''), selected = await get('?parcours=experts-comptables');
+  assert.equal(classic.version, selected.version);
+  assert.ok(classic.snapshot.questions.some(q=>q.id===hiddenId));
+  assert.ok(!selected.snapshot.questions.some(q=>q.id===hiddenId));
+  assert.ok(!selected.snapshot.parcours.adaptive.tests['1'].primary.includes(hiddenId));
+  assert.doesNotMatch(JSON.stringify(classic.snapshot),/recCompta|מי הלקוח|Brouillon privé|accountants/);
+  assert.doesNotMatch(JSON.stringify(selected.snapshot),/Brouillon privé|recDraft/);
+  assert.ok(!('accountants' in selected.snapshot));
+  const visible = selected.snapshot.accountantsQuestions;
+  assert.equal(visible.length,1);
+  assert.equal(visible[0].texte,'מי הלקוח?');
+  assert.equal(visible[0].choix[1].libelle,'לקוח ב');
+  assert.ok(!('bonneReponse' in visible[0]));
+  const stored = JSON.parse(db.prepare('SELECT snapshot FROM quiz_publications').get().snapshot);
+  assert.equal(stored.accountants.questions[0].bonneReponse,'2');
+  assert.equal((await get('?parcours=autre')).snapshot.accountantsQuestions,undefined);
+});

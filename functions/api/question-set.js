@@ -35,6 +35,19 @@ export async function published(env) {
   }
 }
 
+// Le lien spécialisé utilise une sélection distincte du même test de niveau.
+// La correction des QCM métier reste côté serveur, y compris pour un aperçu.
+function selectTrack(snapshot, request) {
+  const { accountants } = snapshot;
+  delete snapshot.accountants;
+  if (!accountants || new URL(request.url).searchParams.get('parcours') !== 'experts-comptables') return;
+  snapshot.parcours = accountants.parcours;
+  const ids = new Set(snapshot.parcours.blocs.flatMap(block => block.questions));
+  snapshot.questions = snapshot.questions.filter(question => ids.has(question.id));
+  snapshot.accountantsQuestions = accountants.questions.map(({ id, texte, choix, instruction, supportGroup, supportText }) =>
+    ({ id, texte, choix, instruction, supportGroup, supportText }));
+}
+
 export async function onRequestGet(context) {
   const { request, env } = context;
   if (new URL(request.url).searchParams.get('configuration') === '1') {
@@ -50,6 +63,7 @@ export async function onRequestGet(context) {
     if (!authorized(request, env)) return json({ ok: false, error: 'Accès administrateur requis.' }, 401);
     try {
       const result = await draft(context);
+      if (result.snapshot) selectTrack(result.snapshot, request);
       return json({ ok: result.errors.length === 0, preview: true, ...result }, result.errors.length ? 422 : 200);
     } catch (error) {
       console.error('Unable to load Airtable question draft', error);
@@ -60,6 +74,7 @@ export async function onRequestGet(context) {
     const row = await published(env);
     if (!row) return json({ ok: false, error: 'Aucune version publiée.' }, 404);
     const snapshot = JSON.parse(row.snapshot);
+    selectTrack(snapshot, request);
     if (!audioDevEnabled(request, env) && snapshot.questions.some(q => q.type === 'audio_response')) {
       return json({ ok: false, error: 'Version audio réservée à DEV.' }, 503);
     }

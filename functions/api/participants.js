@@ -20,6 +20,7 @@ export async function onRequestPost({ request, env }) {
     jeu_concours_hanouka: input.jeu_concours_hanouka === true,
     date_test: new Date().toISOString(), participation_id: crypto.randomUUID(),
   };
+  payload.parcours = input.parcours;
   if (input.preselection_oulpan === 'experts_comptables') payload.preselection_oulpan = input.preselection_oulpan;
   if (!payload.prenom || !payload.nom || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)
     || !payload.telephone) return json({ ok: false }, 400);

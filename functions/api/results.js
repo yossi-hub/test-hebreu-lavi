@@ -84,7 +84,7 @@ export async function onRequestPost({ request, env }) {
 
   // Independent delivery: Brevo still receives the result when Make is unavailable.
   // Awaited before returning so Pages does not discard an unfinished request.
-  const airtableSync = syncAirtableParticipant(env, { ...payload, erreurs, oulpans_professionnels: choices },
+  const airtableSync = syncAirtableParticipant(env, { ...payload, erreurs, oulpans_professionnels: choices, parcours: input.parcours },
     env.QUIZ_DB, { attemptId: input.submission_id });
   // A prior delivery may have happened during a D1 outage, before we had a receipt.
   if (input.submission_id && (await airtableSync).replayed) {

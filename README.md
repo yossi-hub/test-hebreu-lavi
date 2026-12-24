@@ -211,6 +211,26 @@ Le présentiel utilise les secteurs définis dans `lib/class-geography.js`, à p
 
 La réponse fournit `groups.zoom`, `groups.presentiel` et la liste `recommendations`, avec au maximum trois classes par format. Le bilan met en avant le **niveau de l’élève** en grand ; le score reste transmis au backend et aux bilans sans être affiché sur cet écran. Les cartes présentent le statut, le niveau de la classe, les jours et horaires, les dates disponibles et uniquement le nom du lieu pour le présentiel. L’adresse exacte, le secteur et le détail des écarts de séances ne sont pas affichés. Le calcul des écarts reste utilisé pour le classement. Le bouton **S’inscrire à cette classe** utilise directement le champ Airtable `Lien d'inscription `. Aucun lien d’inscription n’est reconstruit.
 
+### Parcours experts-comptables
+
+Le [lien spécialisé](https://test.oulpanlavi.com/#experts-comptables) détermine le parcours. La case de préférence professionnelle reste indépendante. Le parcours et la version des questions restent fixes pendant un passage. L’anglais est indépendant.
+
+Dans la table française des questions, la colonne **Parcours** accepte trois valeurs.
+
+| Valeur | Utilisation |
+| --- | --- |
+| Tous ou vide | Question habituelle des deux parcours. |
+| Général uniquement | Question existante retirée du test de niveau des experts-comptables, conservée dans le test général. |
+| Experts-comptables | Nouvelle question du mini-test séparé. Seules les lignes **Validée** sont publiées, y compris si aucun type ou aucune phase ne sont précisés. |
+
+Pour le mini-test, saisir une question dans **Texte** et 2 à 10 propositions dans **Réponses du mini-test**, une par ligne. Préfixer la bonne réponse par une étoile `*`. Ce champ est prioritaire sur les deux champs JSON. Sans identifiant explicite, l’identifiant Airtable de la ligne est utilisé. Les QCM de ce module ont une seule bonne réponse et valent un point. Une question passée vaut zéro. Maximum de 50 questions par publication.
+
+Pour un texte, choisir le même **Groupe support** sur au moins trois lignes, renseigner **Texte support** sur une ligne et numéroter **Position dans le bloc** à partir de 1. Pour plusieurs groupes ou questions indépendantes, attribuer un **Ordre global** positif distinct à chaque groupe ou question indépendante. Le [guide de publication](https://test.oulpanlavi.com/admin#accountants-guide) détaille les champs.
+
+Les exclusions conservent les quatre questions d’orientation, le profil et au moins trois questions principales par niveau. Dans un trio qui perd une question, le départage disponible est promu si le groupe reste cohérent. En cas de réduction d’un niveau, le seuil est recalculé au prorata, arrondi à l’entier supérieur. Pour chaque support conservé, trois questions consécutives restent obligatoires. La publication des deux parcours est commune et conserve la dernière version en cas d’erreur.
+
+Le bilan Lavi est enregistré avant le mini-test facultatif. La route `/api/question-set?parcours=experts-comptables` sert la variante publiée sans corrigé métier. La route `POST /api/accountants` vérifie la version et les réponses, recalcule la note et renseigne uniquement **Score comptabilité** et **Total comptabilité** sur la ligne Airtable du passage terminé, retrouvée par identifiant, adresse et parcours. Aucune nouvelle fiche, aucun envoi à Make ou à Brevo. Les champs sont vides en l’absence de mini-test.
+
 ### Questions gérées depuis Airtable (branche DEV)
 
 La table [Questions test hébreu](https://airtable.com/appNbwmEyVQsXA25U/tblG7aWXPDkLCeNUz/viwBcFTDiLsQhYGOA) contient 72 éléments actifs du parcours — 68 questions notées et 4 questions d’orientation —, 3 questions de profil et des questions archivées ou hors parcours. Airtable sert de brouillon éditorial. Le site public charge la dernière version publiée au démarrage du test ; si aucune version n’existe encore, il utilise les questions embarquées dans `questions.js`. Un test déjà commencé conserve sa version jusqu’au rechargement de la page.

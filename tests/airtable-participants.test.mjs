@@ -304,3 +304,27 @@ test('Two concurrent requests for the same result have only one delivery', async
   assert.equal(emails.length,1);
   assert.equal(contacts.length,1);
 });
+
+test('Le parcours experts est indépendant des préférences et ne modifie aucun envoi à Brevo ou Make', async t => {
+  const { rows, emails, contacts } = mockServices(t);
+  const live = { ...env, BREVO_API_KEY:'test-key' };
+  const submit = async (handler, body) => assert.equal((await handler({request:request(body),env:live})).status,200);
+  for (const [parcours, submission_id, label, interest] of [
+    ['experts-comptables', firstId, 'Experts-comptables', 'non_merci'],
+    ['general', secondId, 'Général', 'experts_comptables'],
+  ]) {
+    const body = {...payload, submission_id, parcours, accountantsScore:99, accountantsTotal:100};
+    await submit(start,body);
+    assert.equal(rows.at(-1).fields[f.track],label);
+    await submit(finish,{...body,oulpans_professionnels:[interest]});
+    const fields = rows.at(-1).fields;
+    assert.equal(fields[f.track],label);
+    assert.equal(fields[f.accountantsScore],undefined);
+    assert.equal(fields[f.accountantsTotal],undefined);
+    assert.equal(fields[f.score],payload.score);
+    assert.equal(fields[f.level],String(payload.niveau_lavi));
+  }
+  assert.equal(contacts.length,2);
+  assert.equal(emails.length,2);
+  assert.doesNotMatch(JSON.stringify([contacts,emails]),/parcours|accountants|experts-comptables/);
+});

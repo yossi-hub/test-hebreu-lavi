@@ -155,6 +155,10 @@ let selection = new Set();
 let orientationSelections = new Map();
 let testIntroShown = false;
 let activeSubmission = null;
+const isAccountantsLink = () => globalThis.location?.hash === '#experts-comptables';
+let loadedAccountantsLink = isAccountantsLink();
+let accountantsModule = null;
+let bankRequest = 0;
 let recommendationRequest = 0;
 let recommendationController = null;
 let recommendationConsent = false;
@@ -179,16 +183,21 @@ function scrollTestToTop() {
   else scroll();
 }
 function updateLinkedOulpan() {
-  const linked = globalThis.location?.hash === '#experts-comptables';
+  if ($('welcome').hidden) return;
+  const linked = isAccountantsLink();
   $('standard-title').hidden = linked;
   $('accountants-title').hidden = !linked;
-  if ($('welcome').hidden) return;
   if (linked && intakeIndex === 0) scrollTestToTop();
   $('intake-professional').hidden = !linked;
   $('intake-accountants').checked = linked;
 }
 updateLinkedOulpan();
-globalThis.addEventListener?.('hashchange', updateLinkedOulpan);
+globalThis.addEventListener?.('hashchange', () => {
+  updateLinkedOulpan();
+  // Une modification du lien avant le début change de banque. Une tentative
+  // déjà engagée conserve sa banque, même si le fragment de l’URL change.
+  if (!$('welcome').hidden && loadedAccountantsLink !== isAccountantsLink()) loadQuestionSet();
+});
 
 function createSubmissionId() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -205,7 +214,8 @@ function startTest(source = 'welcome') {
   const id = createSubmissionId();
   const preselection = !$('welcome').hidden && !$('intake-professional').hidden && $('intake-accountants').checked
     ? 'experts_comptables' : undefined;
-  const body = JSON.stringify({ ...userProfile, submission_id: id, preselection_oulpan: preselection });
+  const track = loadedAccountantsLink ? 'experts-comptables' : 'general';
+  const body = JSON.stringify({ ...userProfile, submission_id: id, parcours: track, preselection_oulpan: preselection });
   const capture = () => fetch('/api/participants', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body,
@@ -213,7 +223,8 @@ function startTest(source = 'welcome') {
   }).catch(() => {});
   // Un redémarrage immédiat attend la sauvegarde précédente sans bloquer les questions.
   const participantCapture = activeSubmission?.pending ? activeSubmission.pending.then(capture) : capture();
-  activeSubmission = { id, participantCapture, resultSent: false, pending: null };
+  activeSubmission = { id, track, participantCapture, resultSent: false, pending: null };
+  $('accountants-mini').hidden = true;
   if (typeof stopAudio === 'function') {
     stopAudio(); audioDemoMode = false; engine = createQuizEngine(questions, parcours);
     $('audio-demo-return').hidden = true; $('audio-debug').hidden = true;
@@ -838,6 +849,7 @@ async function sendResult(state, professionalInterests) {
     // Recommencer peut réinitialiser le moteur pendant l'enregistrement du profil.
     const body = JSON.stringify({
       submission_id: submission.id,
+      parcours: submission.track,
       prenom: userProfile.prenom,
       nom: userProfile.nom,
       email: userProfile.email,
@@ -1129,6 +1141,109 @@ $('recommendation-retry').addEventListener('click', () => {
   if (recommendationOptions) loadClassRecommendations(recommendationResultState, recommendationOptions);
 });
 
+// Ce module s'ouvre après le bilan. Aucune réponse ne passe par le moteur de placement.
+function prepareAccountantsMini(submission) {
+  const panel = $('accountants-mini');
+  panel.hidden = true;
+  if (submission?.track !== 'experts-comptables' || !accountantsModule) return;
+  if (submission.mini) { panel.hidden = false; return; }
+  const { questions: items, version } = accountantsModule;
+  const mini = submission.mini = { answers: [], saving: false, done: false };
+  const email = userProfile.email;
+  const start = $('accountants-start'), exercise = $('accountants-exercise');
+  const next = $('accountants-next'), skip = $('accountants-skip');
+  const status = $('accountants-status'), retry = $('accountants-retry');
+  const info = $('accountants-info'), options = $('accountants-options');
+  const isCurrent = () => submission === activeSubmission && !panel.hidden;
+  panel.hidden = false;
+  start.hidden = info.hidden = false;
+  retry.hidden = exercise.hidden = true;
+  status.textContent = '';
+  info.textContent = `${items.length} question${items.length > 1 ? 's' : ''} en hébreu pour évaluer ton vocabulaire professionnel. Ce score est indépendant de ton niveau Lavi.`;
+
+  async function save() {
+    if (!isCurrent() || mini.saving || mini.done || mini.answers.length !== items.length) return;
+    mini.saving = true;
+    retry.hidden = exercise.hidden = true;
+    status.textContent = 'Calcul de ton score de comptabilité…';
+    status.focus({ preventScroll: true });
+    panel.scrollIntoView?.({ block: 'nearest' });
+    try {
+      // L'enregistrement de la ligne du bilan doit précéder celui de son complément.
+      await submission.pending;
+      const response = await fetch('/api/accountants', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ submission_id: submission.id, email, version, answers: mini.answers }),
+      });
+      const result = await response.json();
+      if (!isCurrent()) return;
+      if (!response.ok || !result.ok) {
+        status.textContent = result.error || 'Impossible d’enregistrer ton score. Réessaie dans un instant.';
+        retry.hidden = response.status === 409 || response.status === 400;
+        return;
+      }
+      mini.done = true;
+      status.textContent = `Ton score en comptabilité est de ${result.score} sur ${result.total}. Ton niveau Lavi reste inchangé.`;
+    } catch {
+      if (!isCurrent()) return;
+      status.textContent = 'Connexion interrompue. Réessaie pour enregistrer ton score de comptabilité.';
+      retry.hidden = false;
+    } finally { mini.saving = false; }
+  }
+
+  function display() {
+    const index = mini.answers.length;
+    const item = items[index];
+    const passage = $('accountants-passage'), title = $('accountants-question');
+    const instruction = $('accountants-instruction');
+    let selected = null;
+    $('accountants-position').textContent = `Question ${index + 1} sur ${items.length}`;
+    $('accountants-progress').max = items.length;
+    $('accountants-progress').value = index + 1;
+    passage.hidden = !item.supportText;
+    passage.textContent = item.supportText || '';
+    instruction.hidden = !item.instruction;
+    instruction.textContent = item.instruction || '';
+    title.textContent = formatQuestionText(item.texte).text;
+    next.disabled = true;
+    next.textContent = index + 1 === items.length ? 'Voir mon score' : 'Suivant';
+    options.replaceChildren();
+    for (const choice of item.choix) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'choice';
+      button.dir = 'auto';
+      button.textContent = formatHebrewText(choice.libelle).text;
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => {
+        if (!isCurrent() || index !== mini.answers.length) return;
+        for (const other of options.children) other.setAttribute('aria-pressed', String(other === button));
+        selected = choice.valeur;
+        next.disabled = false;
+      });
+      options.append(button);
+    }
+    function answer(value) {
+      if (!isCurrent() || index !== mini.answers.length || exercise.hidden) return;
+      mini.answers.push({ id: item.id, answer: value });
+      if (mini.answers.length === items.length) return save();
+      display();
+    }
+    next.onclick = () => { if (selected !== null) return answer(selected); };
+    skip.onclick = () => answer(null);
+    title.focus({ preventScroll: true });
+    const firstOfGroup = item.supportText && items[index - 1]?.supportGroup !== item.supportGroup;
+    (firstOfGroup ? exercise : title).scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }
+  retry.onclick = save;
+  start.onclick = () => {
+    if (!isCurrent() || start.hidden) return;
+    start.hidden = info.hidden = true;
+    exercise.hidden = false;
+    display();
+  };
+}
+
 function showResults(professionalInterests) {
   $('active-question').hidden = true;
   $('results').hidden = false;
@@ -1146,8 +1261,10 @@ function showResults(professionalInterests) {
   $('result-summary').textContent = `${messages[state.reason]} Ce positionnement est indicatif.`;
   if (activeSubmission && !activeSubmission.resultSent) activeSubmission.pending = sendResult(state, professionalInterests);
   resetClassRecommendations(state);
+  prepareAccountantsMini(activeSubmission);
   $('result-title').focus({ preventScroll: true });
-  scrollConversationToBottom();
+  if ($('accountants-mini').hidden) scrollConversationToBottom();
+  else $('results').scrollIntoView?.({ block: 'start', behavior: 'smooth' });
 }
 $('written-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -1173,6 +1290,10 @@ $('welcome-description').textContent = 'Le parcours s’adapte à tes réponses.
 beginIntakeConversation();
 
 async function loadQuestionSet() {
+  const load = ++bankRequest;
+  loadedAccountantsLink = isAccountantsLink();
+  accountantsModule = null;
+  $('start').disabled = true;
   const status = $('question-set-status');
   const previewMode = new URLSearchParams(globalThis.location?.search || '').get('preview') === '1';
   const token = previewMode ? globalThis.sessionStorage?.getItem('quizAdminToken') : '';
@@ -1183,11 +1304,15 @@ async function loadQuestionSet() {
     return;
   }
   try {
-    const response = await fetch(`/api/question-set${previewMode ? '?preview=1' : ''}`, {
+    const query = new URLSearchParams();
+    if (previewMode) query.set('preview', '1');
+    if (loadedAccountantsLink) query.set('parcours', 'experts-comptables');
+    const response = await fetch('/api/question-set' + (query.toString() ? '?' + query : ''), {
       headers: previewMode ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!response.ok) throw new Error(`Questions ${response.status}`);
     const data = await response.json();
+    if (load !== bankRequest) return;
     if (typeof questionSetVersion !== 'undefined') questionSetVersion = data.version || '';
     const snapshot = data.snapshot;
     if (!Array.isArray(snapshot?.questions) || !Array.isArray(snapshot?.parcours?.blocs)
@@ -1195,26 +1320,41 @@ async function loadQuestionSet() {
       || !Array.isArray(snapshot?.profileQuestions)) throw new Error('Version des questions incomplète.');
     if (typeof devAudioQuestions !== 'undefined') devAudioQuestions = Array.isArray(snapshot.devAudioQuestions)
       ? snapshot.devAudioQuestions.filter(q => ['audio_response', 'qcm'].includes(q.type)) : [];
+    const loadedEngine = createQuizEngine(snapshot.questions, snapshot.parcours);
+    if (loadedAccountantsLink && data.version && !previewMode && Array.isArray(snapshot.accountantsQuestions)
+      && snapshot.accountantsQuestions.length) {
+      accountantsModule = { version: data.version, questions: snapshot.accountantsQuestions };
+    }
     questions.splice(0, questions.length, ...snapshot.questions);
     Object.assign(parcours, snapshot.parcours);
     // Le serveur publie ensemble les questions et leurs mini-tests complets.
     intakeSteps.splice(0, intakeSteps.length, ...snapshot.profileQuestions);
     if (!intakeSteps.some(step => step.key === 'format_cours')) intakeSteps.push(contactPreferenceStep);
-    engine = createQuizEngine(questions, parcours);
+    engine = loadedEngine;
     if (intakePromptReady && intakeIndex < intakeSteps.length) renderIntakeStep(false);
     if (previewMode) {
       status.textContent = 'Aperçu Airtable : ces questions ne sont pas encore publiées.';
       status.hidden = false;
     }
   } catch {
+    if (load !== bankRequest) return;
     if (previewMode) {
       status.textContent = 'Aperçu indisponible. Retourne à l’administration pour vérifier le brouillon.';
       status.hidden = false;
       $('intake-typing').hidden = true;
       return;
     }
+    // Ne jamais réutiliser le parcours d’un autre lien en cas d’erreur réseau.
+    if (loadedAccountantsLink || intakeQuestionSetLoaded) {
+      status.textContent = 'Le questionnaire est indisponible. Recharge la page pour réessayer.';
+      status.hidden = false;
+      $('intake-typing').hidden = true;
+      return;
+    }
     // La version embarquée permet au test de fonctionner avant la première publication.
   }
+  if (!previewMode) status.hidden = true;
+  $('start').disabled = false;
   intakeQuestionSetLoaded = true;
   revealInitialIntake();
 }

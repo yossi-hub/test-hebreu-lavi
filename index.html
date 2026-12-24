@@ -154,6 +154,28 @@
       <h2 id="result-title" tabindex="-1">Un premier pas accompli.</h2>
       <p id="result-level" class="result-level"></p>
       <p id="result-summary" class="description"></p>
+      <section id="accountants-mini" hidden aria-labelledby="accountants-heading">
+        <span class="sender">Experts-comptables · Test complémentaire</span>
+        <h3 id="accountants-heading">L’hébreu de la comptabilité</h3>
+        <p id="accountants-info"></p>
+        <button id="accountants-start" class="primary" type="button">Faire le mini-test</button>
+        <div id="accountants-exercise" hidden>
+          <div class="accountants-progress">
+            <span id="accountants-position"></span>
+            <progress id="accountants-progress" max="1" value="0" aria-label="Progression du mini-test"></progress>
+          </div>
+          <p id="accountants-passage" dir="rtl" lang="he" hidden></p>
+          <p id="accountants-instruction" dir="auto" hidden></p>
+          <h4 id="accountants-question" dir="rtl" lang="he" tabindex="-1"></h4>
+          <div id="accountants-options" class="choices" role="group" aria-labelledby="accountants-question"></div>
+          <div class="accountants-actions">
+            <button type="button" class="recommendation-secondary" id="accountants-skip">Passer</button>
+            <button type="button" class="primary" id="accountants-next" disabled>Suivant</button>
+          </div>
+        </div>
+        <p id="accountants-status" role="status" tabindex="-1" aria-live="polite"></p>
+        <button id="accountants-retry" type="button" class="recommendation-secondary" hidden>Réessayer l’enregistrement</button>
+      </section>
       <section id="class-recommendations" class="class-recommendations" aria-labelledby="class-recommendations-title">
         <h3 id="class-recommendations-title">Les classes qui pourraient te convenir</h3>
         <div id="recommendation-history" class="history recommendation-history" role="log" aria-label="Échanges sur les classes"></div>

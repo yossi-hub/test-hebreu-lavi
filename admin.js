@@ -2,6 +2,8 @@ const status = document.getElementById('admin-status');
 const errors = document.getElementById('admin-errors');
 const publish = document.getElementById('publish-draft');
 const publishedLink = document.getElementById('open-published');
+const guide = document.getElementById('accountants-guide');
+if (guide && globalThis.location?.hash === '#accountants-guide') guide.open = true;
 let busy = false;
 let configurationReady = false;
 
@@ -20,7 +22,9 @@ fetch('/api/question-sync').then(async response => {
 function counts(summary) {
   const audio = (summary.audioQuestions || 0) + (summary.testAudioQuestions || 0);
   const placement = summary.textMiniTests?.map(test => `Mini-test du niveau ${test.level} : ${test.total} questions, seuil ${test.minCorrect}/${test.total}. Niveau conseillé jusqu’à ${summary.placementMaxLevel}`).join(" ") || "";
-  return `${summary.testQuestions} questions du test, ${summary.profileQuestions} de profil et ${audio} question${audio > 1 ? 's' : ''} audio${placement ? '. ' + placement : ''}`;
+  const accountants = summary.accountantsQuestions || summary.accountantsExcluded
+    ? ` Experts-comptables · ${summary.accountantsQuestions || 0} QCM complémentaires et ${summary.accountantsExcluded || 0} questions écartées du test de niveau.` : '';
+  return `${summary.testQuestions} questions du test, ${summary.profileQuestions} de profil et ${audio} question${audio > 1 ? 's' : ''} audio${placement ? '. ' + placement : ''}${accountants}`;
 }
 
 function showErrors(items) {
